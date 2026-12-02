@@ -1,0 +1,10 @@
+{
+  "driver_auravr": {
+    "enable": true,
+    "loadPriority": 100,
+    "windowWidth": 2560,
+    "windowHeight": 1440,
+    "displayFrequency": 60.0,
+    "fovDegrees": 100.0
+  }
+}

@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0d1017" />
+  <link rel="manifest" href="/manifest.json" />
+  <title>AuraVR 2K Cardboard</title>
+  <link rel="stylesheet" href="/style.css?v=3" />
+</head>
+<body>
+  <canvas id="vrCanvas"></canvas>
+
+  <div id="hudBar" class="hidden">
+    <span id="hudStats">Conectando...</span>
+    <button id="btnHudRecenter">Recentrar</button>
+    <button id="btnHudFullscreen">Pantalla</button>
+    <button id="btnHudSharpness" type="button" aria-controls="sharpnessPanel" aria-expanded="false">Nitidez</button>
+    <button id="btnHudMenu">Menú</button>
+  </div>
+
+  <div id="sharpnessPanel" hidden>
+    <div class="sharpness-heading">
+      <label for="sharpness">Nitidez</label>
+      <output id="sharpnessValue" for="sharpness">30%</output>
+    </div>
+    <input id="sharpness" type="range" min="0" max="100" step="5" value="30" />
+    <label class="sharpness-follow"><input id="followPcSharpness" type="checkbox" checked /> Usar ajuste de la PC</label>
+    <p id="viewerResolution"></p>
+    <button id="btnCloseSharpness" type="button">Listo</button>
+  </div>
+
+  <div id="startOverlay" class="overlay">
+    <div class="card">
+      <h1>AuraVR 2K</h1>
+      <p class="sub">
+        Coloca el móvil en tu visor Cardboard en horizontal. Pulsa el botón para activar pantalla completa,
+        bloqueo de apagado, seguimiento de cabeza y video a la resolución configurada en la PC.
+      </p>
+
+      <button id="btnEnterVr" class="primary-btn">ENTRAR EN MODO VR</button>
+
+      <div class="secondary-row">
+        <button id="btnRecenterSetup" class="sec-btn">Recentrar Vista</button>
+        <a href="/cert/auravr.cer" class="sec-btn">Descargar Cert (.cer)</a>
+      </div>
+
+      <details class="viewer-settings">
+        <summary>Ajustes del visor</summary>
+        <label for="trackingMode">Seguimiento de cabeza</label>
+        <select id="trackingMode">
+          <option value="auto">Automático</option>
+          <option value="orientation">Orientación del navegador</option>
+          <option value="off">Desactivado</option>
+        </select>
+        <label><input id="lensCorrection" type="checkbox" checked /> Corrección de lente</label>
+        <label><input id="flipView" type="checkbox" /> Girar imagen 180°</label>
+      </details>
+
+      <p id="setupStatus" class="status-line" role="status">Listo para conectar.</p>
+    </div>
+  </div>
+
+  <script src="/app.js?v=6"></script>
+</body>
+</html>

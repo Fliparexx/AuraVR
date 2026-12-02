@@ -1,0 +1,17 @@
+/.buildtools/
+/build/
+/dist/
+**/bin/
+**/obj/
+**/TestResults/
+/.vs/
+/.codex/
+/.agents/
+
+.env
+.env.*
+*.user
+*.pfx
+*.p12
+*.key
+*.log

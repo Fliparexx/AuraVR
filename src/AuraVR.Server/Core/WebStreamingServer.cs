@@ -1,0 +1,749 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.WebSockets;
+using System.Numerics;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Logging;
+
+namespace AuraVR.Server.Core;
+
+public class TelemetrySnapshot
+{
+    public bool IsRunning { get; set; }
+    public int ConnectedClients { get; set; }
+    public double ActualFps { get; set; }
+    public double EncodeMs { get; set; }
+    public double Mbps { get; set; }
+    public string EncoderName { get; set; } = "Inactivo";
+    public bool HardwareEncoder { get; set; }
+    public bool SteamVRDriverActive { get; set; }
+    public bool SteamVRHasFrames { get; set; }
+    public uint SteamVRWidth { get; set; }
+    public uint SteamVRHeight { get; set; }
+    public float YawDeg { get; set; }
+    public float PitchDeg { get; set; }
+    public float RollDeg { get; set; }
+    public int ActiveWidth { get; set; }
+    public int ActiveHeight { get; set; }
+    public string LastClientIp { get; set; } = "-";
+}
+
+public class WebStreamingServer : IDisposable
+{
+    private readonly AppConfig _config;
+    private readonly HeadTrackingProcessor _headTracker = new();
+    private readonly MouseLookService _mouseLook = new();
+    private readonly AudioStreamer _audioStreamer = new();
+    private readonly ConcurrentDictionary<Guid, ClientSession> _clients = new();
+
+    private WebApplication? _app;
+    private CancellationTokenSource? _cts;
+    private Thread? _captureThread;
+    private ulong _windowHwnd;
+    private volatile bool _running;
+    private volatile bool _configDirty;
+    private volatile bool _useH264ForClients;
+    private readonly object _trackingLock = new();
+    private Guid? _trackingClient;
+    private long _keyFrameRequestedAt = -1000;
+
+    // Telemetry counters
+    private int _frameCountWindow;
+    private long _bytesWindow;
+    private double _lastEncodeMs;
+    private readonly Stopwatch _telSw = Stopwatch.StartNew();
+    private double _cachedFps;
+    private double _cachedMbps;
+    private float _lastYaw, _lastPitch, _lastRoll;
+    private string _lastEncoderName = "Inactivo";
+    private bool _lastHwEncoder;
+    private bool _lastDriverActive;
+    private ulong _lastDriverFrame;
+    private uint _driverWidth, _driverHeight;
+    private int _activeWidth, _activeHeight;
+    private string _lastClientIp = "-";
+
+    public event Action<string>? OnLog;
+
+    private sealed class ClientSession
+    {
+        public Guid Id { get; } = Guid.NewGuid();
+        public WebSocket Socket { get; }
+        public string RemoteIp { get; }
+        public volatile bool SupportsWebCodecs = true;
+        private const int MaxPendingH264Frames = 3;
+        private readonly Queue<byte[]> _pendingVideo = new(MaxPendingH264Frames);
+        private bool _waitingForKeyFrame = true;
+        private readonly object _videoLock = new();
+        public readonly SemaphoreSlim VideoSignal = new(0, 1);
+        public readonly ConcurrentQueue<byte[]> ControlOrAudioQueue = new();
+        public readonly SemaphoreSlim SendLock = new(1, 1);
+
+        public ClientSession(WebSocket socket, string remoteIp)
+        {
+            Socket = socket;
+            RemoteIp = remoteIp;
+        }
+
+        public bool EnqueueVideo(byte[] packet)
+        {
+            bool h264 = packet[0] == 1;
+            bool key = (packet[1] & 1) != 0;
+            lock (_videoLock)
+            {
+                if (h264 && !key)
+                {
+                    if (_waitingForKeyFrame) return false;
+                    if (_pendingVideo.Count == MaxPendingH264Frames)
+                    {
+                        _waitingForKeyFrame = true;
+                        _pendingVideo.Clear();
+                        return false;
+                    }
+                }
+                else
+                {
+                    // A JPEG or IDR is self-contained and supersedes older queued frames.
+                    _waitingForKeyFrame = !h264;
+                    _pendingVideo.Clear();
+                }
+                _pendingVideo.Enqueue(packet);
+            }
+            WakeSender();
+            return true;
+        }
+
+        public byte[]? DequeueVideo()
+        {
+            lock (_videoLock)
+            {
+                if (!_pendingVideo.TryDequeue(out var packet)) return null;
+                if (_pendingVideo.Count != 0) WakeSender();
+                return packet;
+            }
+        }
+
+        public void WakeSender()
+        {
+            if (VideoSignal.CurrentCount == 0)
+            {
+                try { VideoSignal.Release(); } catch (SemaphoreFullException) { }
+            }
+        }
+    }
+
+    public WebStreamingServer(AppConfig config)
+    {
+        _config = config;
+        _audioStreamer.OnAudioPcm16 += HandleAudioChunk;
+    }
+
+    public void SetTargetWindow(ulong hwnd)
+    {
+        _windowHwnd = hwnd;
+        _configDirty = true;
+    }
+
+    public void NotifyConfigChanged()
+    {
+        _configDirty = true;
+        NotifyViewerSettingsChanged();
+    }
+
+    public void NotifyViewerSettingsChanged()
+    {
+        foreach (var client in _clients.Values)
+            _ = SendLensConfigToClientAsync(client, _cts?.Token ?? CancellationToken.None);
+    }
+
+    public void RecenterView()
+    {
+        lock (_trackingLock)
+        {
+            _headTracker.Recenter();
+            _mouseLook.Reset();
+        }
+        Log("Vista recentrada.");
+    }
+
+    public TelemetrySnapshot GetTelemetry()
+    {
+        if (_telSw.ElapsedMilliseconds >= 500)
+        {
+            double sec = _telSw.Elapsed.TotalSeconds;
+            _cachedFps = Interlocked.Exchange(ref _frameCountWindow, 0) / sec;
+            _cachedMbps = (Interlocked.Exchange(ref _bytesWindow, 0) * 8.0 / 1_000_000.0) / sec;
+            _telSw.Restart();
+        }
+
+        return new TelemetrySnapshot
+        {
+            IsRunning = _running,
+            ConnectedClients = _clients.Count,
+            ActualFps = _cachedFps,
+            EncodeMs = _lastEncodeMs,
+            Mbps = _cachedMbps,
+            EncoderName = _lastEncoderName,
+            HardwareEncoder = _lastHwEncoder,
+            SteamVRDriverActive = _lastDriverActive,
+            SteamVRHasFrames = _lastDriverFrame != 0,
+            SteamVRWidth = _driverWidth,
+            SteamVRHeight = _driverHeight,
+            YawDeg = _lastYaw,
+            PitchDeg = _lastPitch,
+            RollDeg = _lastRoll,
+            ActiveWidth = _activeWidth,
+            ActiveHeight = _activeHeight,
+            LastClientIp = _lastClientIp
+        };
+    }
+
+    public async Task StartAsync()
+    {
+        if (_running) return;
+        NativeBridge.EnsureLoaded();
+        _cts = new CancellationTokenSource();
+        var ips = NetworkHelper.GetLocalNetworkOptions().Select(x => x.Ip).ToList();
+        var cert = NetworkHelper.GetOrCreateTlsCertificate(ips);
+
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(k =>
+        {
+            k.Listen(IPAddress.Any, _config.HttpPort);
+            k.Listen(IPAddress.Any, _config.HttpsPort, listen =>
+            {
+                listen.UseHttps(cert);
+            });
+        });
+
+        _app = builder.Build();
+        _app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(5) });
+
+        var wwwroot = ResolveWwwRoot();
+        var fileProvider = new PhysicalFileProvider(wwwroot);
+        _app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = fileProvider });
+        _app.UseStaticFiles(new StaticFileOptions { FileProvider = fileProvider });
+
+        _app.MapGet("/cert/auravr.cer", async ctx =>
+        {
+            var cerPath = NetworkHelper.GetCertCerPath();
+            if (!File.Exists(cerPath))
+            {
+                ctx.Response.StatusCode = 404;
+                return;
+            }
+            ctx.Response.ContentType = "application/x-x509-ca-cert";
+            ctx.Response.Headers.ContentDisposition = "attachment; filename=auravr.cer";
+            await ctx.Response.SendFileAsync(cerPath);
+        });
+
+        _app.MapGet("/api/info", () => Results.Json(new
+        {
+            width = _config.TargetWidth,
+            height = _config.TargetHeight,
+            fps = _config.TargetFps,
+            httpsPort = _config.HttpsPort
+        }));
+
+        _app.Map("/ws", HandleWebSocketAsync);
+
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            _running = true;
+            _captureThread = new Thread(() => RunCapture(ready))
+            {
+                IsBackground = true,
+                Priority = ThreadPriority.AboveNormal,
+                Name = "AuraVR.CaptureEncode"
+            };
+            _captureThread.Start();
+            await ready.Task;
+            await _app.StartAsync(_cts.Token);
+            if (_config.StreamAudio)
+                _audioStreamer.Start();
+        }
+        catch
+        {
+            await StopAsync();
+            throw;
+        }
+
+        Log($"Servidor iniciado: HTTPS :{ _config.HttpsPort } | HTTP :{ _config.HttpPort } | {_config.TargetWidth}×{_config.TargetHeight} @ {_config.TargetFps} FPS");
+    }
+
+    public async Task StopAsync()
+    {
+        if (!_running) return;
+        _running = false;
+        _audioStreamer.Stop();
+
+        try { _cts?.Cancel(); } catch { }
+        if (_captureThread is { } captureThread)
+        {
+            await Task.Run(captureThread.Join).ConfigureAwait(false);
+            _captureThread = null;
+        }
+
+        foreach (var kv in _clients)
+        {
+            kv.Value.Socket.Abort();
+        }
+        _clients.Clear();
+
+        if (_app != null)
+        {
+            using var stopCts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            try { await _app.StopAsync(stopCts.Token).ConfigureAwait(false); } catch { }
+            try { await _app.DisposeAsync().ConfigureAwait(false); } catch { }
+            _app = null;
+        }
+
+        _cts?.Dispose();
+        _cts = null;
+        lock (_trackingLock)
+        {
+            _trackingClient = null;
+            _headTracker.Reset();
+            _mouseLook.Reset();
+            _lastYaw = _lastPitch = _lastRoll = 0;
+        }
+        _lastEncoderName = "Inactivo";
+        _lastHwEncoder = false;
+        _lastDriverActive = false;
+        _lastDriverFrame = 0;
+        _activeWidth = _activeHeight = 0;
+        Log("Servidor VR detenido.");
+    }
+
+    private void ApplyNativeConfig()
+    {
+        _useH264ForClients = _config.UseH264 && _clients.Values.All(c => c.SupportsWebCodecs);
+        NativeBridge.AuraVR_Configure(
+            (int)_config.SourceMode,
+            _config.MonitorIndex,
+            _windowHwnd,
+            _config.TargetWidth,
+            _config.TargetHeight,
+            _config.TargetFps,
+            _config.BitrateMbps * 1_000_000,
+            (int)_config.SbsMode,
+            _useH264ForClients ? 1 : 0,
+            _config.JpegQuality,
+            _config.IpdMm / 1000f,
+            _config.SteamVrFovDegrees,
+            _config.SteamVrRenderScale);
+
+        ReadNativeStatus();
+    }
+
+    private void ReadNativeStatus()
+    {
+        NativeBridge.AuraVR_GetDriverStatus(out var status);
+        _lastEncoderName = status.EncoderName;
+        _lastHwEncoder = status.UsingHardwareEncoder != 0;
+        _lastDriverActive = status.DriverActive != 0;
+        _lastDriverFrame = _lastDriverActive ? status.DriverFrameSeq : 0;
+        _driverWidth = status.ActiveWidth;
+        _driverHeight = status.ActiveHeight;
+    }
+
+    private void RunCapture(TaskCompletionSource ready)
+    {
+        bool initialized = false;
+        try
+        {
+            initialized = NativeBridge.AuraVR_Init() != 0;
+            if (!initialized)
+                throw new InvalidOperationException("No se pudo inicializar DirectX 11 / Media Foundation.");
+            ApplyNativeConfig();
+            ready.SetResult();
+            CaptureAndBroadcastLoop();
+        }
+        catch (Exception ex)
+        {
+            if (!ready.TrySetException(ex)) Log($"Error de captura: {ex.Message}");
+        }
+        finally
+        {
+            if (initialized) NativeBridge.AuraVR_Shutdown();
+        }
+    }
+
+    private void RequestKeyFrame()
+    {
+        long now = Environment.TickCount64;
+        long previous = Interlocked.Read(ref _keyFrameRequestedAt);
+        if (now - previous >= 250 && Interlocked.CompareExchange(ref _keyFrameRequestedAt, now, previous) == previous)
+            NativeBridge.AuraVR_ForceKeyFrame();
+    }
+
+    private void CaptureAndBroadcastLoop()
+    {
+        byte[] encodeBuf = new byte[16 * 1024 * 1024];
+        byte[] infoBuf = new byte[128];
+        var frameSw = Stopwatch.StartNew();
+        var encodeSw = new Stopwatch();
+        bool prevAudioState = _config.StreamAudio;
+
+        while (_running)
+        {
+            if (_configDirty)
+            {
+                _configDirty = false;
+                ApplyNativeConfig();
+                if (_config.StreamAudio != prevAudioState)
+                {
+                    prevAudioState = _config.StreamAudio;
+                    if (prevAudioState) _audioStreamer.Start();
+                    else _audioStreamer.Stop();
+                }
+            }
+
+            if (_clients.IsEmpty)
+            {
+                ReadNativeStatus();
+                Thread.Sleep(25);
+                continue;
+            }
+
+            long frameInterval = TimeSpan.TicksPerSecond / Math.Clamp(_config.TargetFps, AppConfig.MinTargetFps, AppConfig.MaxTargetFps);
+            frameSw.Restart();
+
+            encodeSw.Restart();
+            int res = NativeBridge.AuraVR_CaptureAndEncode(
+                encodeBuf, encodeBuf.Length,
+                out int outBytes, out int isKey, out int codec,
+                out int outW, out int outH, infoBuf, infoBuf.Length);
+            encodeSw.Stop();
+            ReadNativeStatus();
+
+            if (res == 0 && outBytes > 0)
+            {
+                _lastEncodeMs = encodeSw.Elapsed.TotalMilliseconds;
+                _activeWidth = outW;
+                _activeHeight = outH;
+
+                // Packet header (10 bytes):
+                // [0] = codec (1=H264, 2=JPEG)
+                // [1] = flags (bit0 = keyframe)
+                // [2..3] = uint16 width
+                // [4..5] = uint16 height
+                // [6..9] = uint32 timestampMs
+                byte[] pkt = new byte[10 + outBytes];
+                pkt[0] = (byte)codec;
+                pkt[1] = (byte)(isKey != 0 ? 1 : 0);
+                BitConverter.TryWriteBytes(pkt.AsSpan(2, 2), (ushort)outW);
+                BitConverter.TryWriteBytes(pkt.AsSpan(4, 2), (ushort)outH);
+                long timestampMs = Stopwatch.GetElapsedTime(0).Ticks / TimeSpan.TicksPerMillisecond;
+                BitConverter.TryWriteBytes(pkt.AsSpan(6, 4), unchecked((uint)timestampMs));
+                Buffer.BlockCopy(encodeBuf, 0, pkt, 10, outBytes);
+
+                foreach (var kv in _clients)
+                {
+                    if (!kv.Value.EnqueueVideo(pkt)) RequestKeyFrame();
+                }
+
+                Interlocked.Increment(ref _frameCountWindow);
+                Interlocked.Add(ref _bytesWindow, pkt.Length);
+            }
+            long remaining = frameInterval - frameSw.Elapsed.Ticks;
+            if (remaining > 0)
+                NativeBridge.AuraVR_WaitFrameInterval(remaining);
+        }
+    }
+
+    private void HandleAudioChunk(byte[] pcm16, int sampleRate, int channels)
+    {
+        if (!_running || !_config.StreamAudio || _clients.IsEmpty) return;
+
+        // [0] = 0x03 (audio), [1] = channels, [2..5] = sampleRate, [6..] = PCM16
+        byte[] pkt = new byte[6 + pcm16.Length];
+        pkt[0] = 0x03;
+        pkt[1] = (byte)channels;
+        BitConverter.TryWriteBytes(pkt.AsSpan(2, 4), sampleRate);
+        Buffer.BlockCopy(pcm16, 0, pkt, 6, pcm16.Length);
+
+        foreach (var kv in _clients)
+        {
+            if (kv.Value.ControlOrAudioQueue.Count < 6)
+            {
+                kv.Value.ControlOrAudioQueue.Enqueue(pkt);
+                kv.Value.WakeSender();
+            }
+        }
+    }
+
+    private async Task HandleWebSocketAsync(HttpContext context)
+    {
+        if (!context.WebSockets.IsWebSocketRequest)
+        {
+            context.Response.StatusCode = 400;
+            return;
+        }
+        // Reject web pages from other origins trying to subscribe to the local stream.
+        if (context.Request.Headers.Origin.Count != 0 &&
+            (!Uri.TryCreate(context.Request.Headers.Origin, UriKind.Absolute, out var origin) ||
+             !string.Equals(origin.Authority, context.Request.Host.Value, StringComparison.OrdinalIgnoreCase) ||
+             !string.Equals(origin.Scheme, context.Request.Scheme, StringComparison.OrdinalIgnoreCase)))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+
+        using var ws = await context.WebSockets.AcceptWebSocketAsync();
+        var ip = context.Connection.RemoteIpAddress?.ToString() ?? "Móvil";
+        if (ip.StartsWith("::ffff:")) ip = ip[7..];
+        _lastClientIp = ip;
+
+        var session = new ClientSession(ws, ip);
+        _clients[session.Id] = session;
+        Log($"Cliente VR conectado desde {ip}");
+
+        // Force an immediate IDR keyframe & push current lens config
+        using var loopCts = CancellationTokenSource.CreateLinkedTokenSource(_cts?.Token ?? CancellationToken.None, context.RequestAborted);
+        try
+        {
+            RequestKeyFrame();
+            await SendLensConfigToClientAsync(session, loopCts.Token);
+            var sendTask = ClientSendLoopAsync(session, loopCts.Token);
+            var recvTask = ClientReceiveLoopAsync(session, loopCts.Token);
+            var finished = await Task.WhenAny(sendTask, recvTask);
+            // The send loop can end as soon as the peer closes. Let the receive loop acknowledge it.
+            if (finished == sendTask && ws.State is WebSocketState.CloseReceived or WebSocketState.Closed)
+                await recvTask;
+            loopCts.Cancel();
+            await Task.WhenAll(sendTask, recvTask);
+        }
+        finally
+        {
+            _clients.TryRemove(session.Id, out _);
+            if (!session.SupportsWebCodecs) _configDirty = true;
+            lock (_trackingLock)
+            {
+                if (_trackingClient == session.Id)
+                {
+                    _trackingClient = null;
+                    _headTracker.Reset();
+                    _mouseLook.Reset();
+                }
+            }
+            Log($"Cliente VR desconectado ({ip})");
+        }
+    }
+
+    private async Task ClientSendLoopAsync(ClientSession session, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested && session.Socket.State == WebSocketState.Open)
+        {
+            try
+            {
+                await session.VideoSignal.WaitAsync(100, ct);
+
+                while (session.ControlOrAudioQueue.TryDequeue(out var auxPkt))
+                {
+                    await session.SendLock.WaitAsync(ct);
+                    try
+                    {
+                        await session.Socket.SendAsync(auxPkt, WebSocketMessageType.Binary, true, ct);
+                    }
+                    finally { session.SendLock.Release(); }
+                }
+
+                var videoPkt = session.DequeueVideo();
+                if (videoPkt != null)
+                {
+                    await session.SendLock.WaitAsync(ct);
+                    try
+                    {
+                        await session.Socket.SendAsync(videoPkt, WebSocketMessageType.Binary, true, ct);
+                    }
+                    finally { session.SendLock.Release(); }
+                }
+            }
+            catch (OperationCanceledException) { break; }
+            catch (Exception ex) { Log($"SendLoop error ({session.RemoteIp}): {ex.Message}"); break; }
+        }
+    }
+
+    private async Task ClientReceiveLoopAsync(ClientSession session, CancellationToken ct)
+    {
+        byte[] buf = new byte[4096];
+        while (!ct.IsCancellationRequested && session.Socket.State == WebSocketState.Open)
+        {
+            try
+            {
+                var res = await session.Socket.ReceiveAsync(buf, ct);
+                if (res.MessageType == WebSocketMessageType.Close)
+                {
+                    await session.SendLock.WaitAsync(ct);
+                    try
+                    {
+                        if (session.Socket.State == WebSocketState.CloseReceived)
+                            await session.Socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "Ack", ct);
+                    }
+                    finally { session.SendLock.Release(); }
+                    break;
+                }
+
+                if (!res.EndOfMessage) break;
+
+                if (res.MessageType == WebSocketMessageType.Binary && (res.Count is 20 or 28) && buf[0] == 0x10)
+                {
+                    float qx = BitConverter.ToSingle(buf, 4);
+                    float qy = BitConverter.ToSingle(buf, 8);
+                    float qz = BitConverter.ToSingle(buf, 12);
+                    float qw = BitConverter.ToSingle(buf, 16);
+                    double sensorTimeMs = res.Count == 28 ? BitConverter.ToDouble(buf, 20) : double.NaN;
+
+                    var input = new Quaternion(qx, qy, qz, qw);
+                    if (input.LengthSquared() is not (>= 0.5f and <= 2f)) continue;
+                    lock (_trackingLock)
+                    {
+                        _trackingClient ??= session.Id;
+                        if (_trackingClient != session.Id) continue;
+                        var pose = _headTracker.Update(input, _config.GyroSmoothing, _config.NeckModelEnabled, sensorTimeMs);
+                        _lastYaw = pose.YawDeg;
+                        _lastPitch = pose.PitchDeg;
+                        _lastRoll = pose.RollDeg;
+
+                        NativeBridge.AuraVR_UpdatePose(
+                            pose.Rotation.X, pose.Rotation.Y, pose.Rotation.Z, pose.Rotation.W,
+                            pose.Position.X, pose.Position.Y, pose.Position.Z,
+                            pose.AngularVelocity.X, pose.AngularVelocity.Y, pose.AngularVelocity.Z);
+
+                        if (_config.MouseLookEnabled && _config.SourceMode != CaptureSourceMode.SteamVR)
+                            _mouseLook.ApplyHeadDelta(pose.DeltaYawDeg, pose.DeltaPitchDeg, _config.MouseLookSensitivity, _config.MouseLookInvertY);
+                    }
+                }
+                else if (res.MessageType == WebSocketMessageType.Text)
+                {
+                    var text = Encoding.UTF8.GetString(buf, 0, res.Count);
+                    await HandleJsonControlAsync(session, text, ct);
+                }
+            }
+            catch (OperationCanceledException) { break; }
+            catch (Exception ex) { Log($"Error de recepción ({session.RemoteIp}): {ex.Message}"); break; }
+        }
+    }
+
+    private async Task HandleJsonControlAsync(ClientSession session, string json, CancellationToken ct)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("type", out var tProp)) return;
+            var type = tProp.GetString();
+
+            switch (type)
+            {
+                case "recenter":
+                    lock (_trackingLock)
+                    {
+                        if (_trackingClient == session.Id) RecenterView();
+                    }
+                    break;
+                case "request_keyframe":
+                    RequestKeyFrame();
+                    break;
+                case "caps":
+                    if (root.TryGetProperty("webcodecs", out var wc))
+                    {
+                        bool supported = wc.GetBoolean();
+                        if (session.SupportsWebCodecs != supported)
+                        {
+                            session.SupportsWebCodecs = supported;
+                            if (!supported && _config.UseH264)
+                                Log($"H.264 no está disponible en {session.RemoteIp}; usando JPEG durante esta conexión.");
+                            _configDirty = true;
+                        }
+                    }
+                    break;
+                case "ping":
+                    if (root.TryGetProperty("t", out var tVal))
+                    {
+                        var pong = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { type = "pong", t = tVal.GetDouble() }));
+                        await session.SendLock.WaitAsync(ct);
+                        try
+                        {
+                            await session.Socket.SendAsync(pong, WebSocketMessageType.Text, true, ct);
+                        }
+                        finally { session.SendLock.Release(); }
+                    }
+                    break;
+            }
+        }
+        catch { }
+    }
+
+    private async Task SendLensConfigToClientAsync(ClientSession session, CancellationToken ct)
+    {
+        if (session.Socket.State != WebSocketState.Open) return;
+        try
+        {
+            await session.SendLock.WaitAsync(ct);
+            try
+            {
+                if (session.Socket.State != WebSocketState.Open) return;
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(new
+                {
+                    type = "lens",
+                    k1 = _config.LensK1,
+                    k2 = _config.LensK2,
+                    scale = _config.LensScale,
+                    ipdMm = _config.IpdMm,
+                    vOffset = _config.VerticalOffset,
+                    chroma = _config.ChromaticAberration,
+                    sharpness = Math.Clamp(_config.ViewerSharpness, 0, 100),
+                    timestampedPose = true,
+                    width = _config.TargetWidth,
+                    height = _config.TargetHeight,
+                    fps = _config.TargetFps,
+                    useH264 = _config.UseH264
+                });
+                await session.Socket.SendAsync(bytes, WebSocketMessageType.Text, true, ct);
+            }
+            finally { session.SendLock.Release(); }
+        }
+        catch { }
+    }
+
+    private static string ResolveWwwRoot()
+    {
+        var candidates = new[]
+        {
+            Path.Combine(AppContext.BaseDirectory, "wwwroot"),
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "wwwroot")),
+            Path.Combine(Environment.CurrentDirectory, "src", "AuraVR.Server", "wwwroot")
+        };
+        foreach (var c in candidates)
+        {
+            if (Directory.Exists(c)) return c;
+        }
+        var fallback = Path.Combine(AppContext.BaseDirectory, "wwwroot");
+        Directory.CreateDirectory(fallback);
+        return fallback;
+    }
+
+    private void Log(string msg) => OnLog?.Invoke($"[{DateTime.Now:HH:mm:ss}] {msg}");
+
+    public void Dispose()
+    {
+        StopAsync().GetAwaiter().GetResult();
+        _audioStreamer.Dispose();
+    }
+}

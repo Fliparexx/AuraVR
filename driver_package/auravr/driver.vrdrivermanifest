@@ -1,0 +1,9 @@
+{
+	"alwaysActivate": false,
+	"name": "auravr",
+	"directory": "",
+	"resourceOnly": false,
+	"hmd_presence": [
+		"*.*"
+	]
+}

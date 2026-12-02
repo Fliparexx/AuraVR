@@ -1,0 +1,439 @@
+<Window x:Class="AuraVR.Server.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="AuraVR 2K — Cardboard y SteamVR"
+        Width="1060" Height="730" MinWidth="920" MinHeight="640"
+        Background="{StaticResource BgDeep}"
+        WindowStartupLocation="CenterScreen">
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- TOP BAR -->
+        <Border Grid.Row="0" Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}"
+                BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,0,14">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Background="#6366F1" CornerRadius="10" Width="40" Height="40" Margin="0,0,12,0">
+                        <TextBlock Text="VR" FontWeight="Bold" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="White"/>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="AuraVR 2K" FontSize="19" FontWeight="Bold"/>
+                            <Border x:Name="StatusBadge" Background="#1F2937" CornerRadius="6" Padding="8,2" Margin="10,0,0,0" VerticalAlignment="Center">
+                                <TextBlock x:Name="StatusBadgeText" Text="DETENIDO" FontSize="11" FontWeight="SemiBold" Foreground="#94A3B8"/>
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Text="Alternativa a Trinus VR Cardboard — SteamVR Virtual Display &amp; Captura hasta 2K/4K"
+                                   FontSize="12" Foreground="{StaticResource TextMuted}"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="BtnRecenter" Content="Recentrar (Ctrl+Alt+R)" Margin="0,0,8,0" Click="BtnRecenter_Click"/>
+                    <ToggleButton x:Name="BtnMouseLook" Content="Mouse-Look (Ctrl+Alt+M)" Margin="0,0,12,0"
+                                  Padding="12,7" Background="#1F2636" Foreground="#F1F5F9" BorderBrush="#2A3347" BorderThickness="1"
+                                  Click="BtnMouseLook_Click">
+                        <ToggleButton.Resources>
+                            <Style TargetType="Border">
+                                <Setter Property="CornerRadius" Value="8"/>
+                            </Style>
+                        </ToggleButton.Resources>
+                    </ToggleButton>
+                    <Button x:Name="BtnPower" Content="▶  INICIAR SERVIDOR VR" Background="#10B981" BorderThickness="0"
+                            Foreground="White" FontWeight="Bold" FontSize="13" Padding="18,9" Click="BtnPower_Click"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- MAIN BODY -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="320"/>
+                <ColumnDefinition Width="14"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- LEFT SIDEBAR: QR + NETWORK + TELEMETRY -->
+            <StackPanel Grid.Column="0">
+                <Border Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}"
+                        BorderThickness="1" CornerRadius="12" Padding="14" Margin="0,0,0,12">
+                    <StackPanel>
+                        <TextBlock Text="CONEXIÓN CON EL MÓVIL" FontSize="12" FontWeight="Bold" Foreground="#A5B4FC" Margin="0,0,0,8"/>
+
+                        <ComboBox x:Name="CmbNetwork" SelectionChanged="CmbNetwork_SelectionChanged" Margin="0,0,0,10"/>
+
+                        <Border Background="White" CornerRadius="10" Padding="8" HorizontalAlignment="Center" Margin="0,2,0,10">
+                            <Image x:Name="ImgQr" Width="170" Height="170" Stretch="Uniform"/>
+                        </Border>
+
+                        <TextBlock Text="Abre en Chrome / Safari del móvil:" FontSize="11" Foreground="{StaticResource TextMuted}" HorizontalAlignment="Center"/>
+                        <TextBox x:Name="TxtHttpsUrl" IsReadOnly="True" TextAlignment="Center" FontWeight="SemiBold"
+                                 Margin="0,4,0,4" FontSize="12"/>
+                        <TextBox x:Name="TxtHttpUrl" IsReadOnly="True" TextAlignment="Center"
+                                 Foreground="{StaticResource TextMuted}" Margin="0,0,0,8" FontSize="11"/>
+
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="6"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Button Grid.Column="0" Content="Copiar URL" Click="BtnCopyUrl_Click" FontSize="11.5"/>
+                            <Button Grid.Column="2" Content="Cable USB (ADB)" Click="BtnAdbUsb_Click" FontSize="11.5"/>
+                        </Grid>
+                        <TextBlock Text="Tip: También puedes activar 'Anclaje USB' (USB Tethering) en Android para latencia mínima."
+                                   TextWrapping="Wrap" FontSize="10.5" Foreground="{StaticResource TextMuted}" Margin="0,8,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- TELEMETRY CARD -->
+                <Border Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}"
+                        BorderThickness="1" CornerRadius="12" Padding="14">
+                    <StackPanel>
+                        <TextBlock Text="TELEMETRÍA EN VIVO" FontSize="12" FontWeight="Bold" Foreground="#6EE7B7" Margin="0,0,0,8"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,0,8">
+                                <TextBlock Text="FPS / Encode" FontSize="11" Foreground="{StaticResource TextMuted}"/>
+                                <TextBlock x:Name="LblFpsEncode" Text="0 fps · 0.0 ms" FontSize="13" FontWeight="SemiBold"/>
+                            </StackPanel>
+                            <StackPanel Grid.Row="0" Grid.Column="1" Margin="0,0,0,8">
+                                <TextBlock Text="Ancho de Banda" FontSize="11" Foreground="{StaticResource TextMuted}"/>
+                                <TextBlock x:Name="LblMbps" Text="0.0 Mbps" FontSize="13" FontWeight="SemiBold"/>
+                            </StackPanel>
+
+                            <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,0,8">
+                                <TextBlock Text="Clientes VR" FontSize="11" Foreground="{StaticResource TextMuted}"/>
+                                <TextBlock x:Name="LblClients" Text="0 conectados" FontSize="13" FontWeight="SemiBold"/>
+                            </StackPanel>
+                            <StackPanel Grid.Row="1" Grid.Column="1" Margin="0,0,0,8">
+                                <TextBlock Text="Resolución Activa" FontSize="11" Foreground="{StaticResource TextMuted}"/>
+                                <TextBlock x:Name="LblRes" Text="2560 × 1440" FontSize="13" FontWeight="SemiBold"/>
+                            </StackPanel>
+
+                            <StackPanel Grid.Row="2" Grid.ColumnSpan="2" Margin="0,0,0,8">
+                                <TextBlock Text="Codificador" FontSize="11" Foreground="{StaticResource TextMuted}"/>
+                                <TextBlock x:Name="LblEncoder" Text="Inactivo" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+
+                            <StackPanel Grid.Row="3" Grid.ColumnSpan="2">
+                                <TextBlock Text="Orientación Cabeza (Yaw / Pitch / Roll)" FontSize="11" Foreground="{StaticResource TextMuted}"/>
+                                <TextBlock x:Name="LblOrientation" Text="0.0°  /  0.0°  /  0.0°" FontSize="12.5" FontWeight="SemiBold" Foreground="#93C5FD"/>
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <!-- RIGHT TABBED WORKSPACE -->
+            <TabControl Grid.Column="2" Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}"
+                        BorderThickness="1" Padding="10">
+                <TabControl.Resources>
+                    <Style TargetType="TabItem">
+                        <Setter Property="Foreground" Value="#94A3B8"/>
+                        <Setter Property="FontWeight" Value="SemiBold"/>
+                        <Setter Property="FontSize" Value="13"/>
+                        <Setter Property="Padding" Value="14,8"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="TabItem">
+                                    <Border x:Name="Bd" Background="#121621" BorderBrush="#2A3347" BorderThickness="1,1,1,0"
+                                            CornerRadius="8,8,0,0" Padding="{TemplateBinding Padding}" Margin="0,0,4,0">
+                                        <ContentPresenter ContentSource="Header"/>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsSelected" Value="True">
+                                            <Setter TargetName="Bd" Property="Background" Value="#1E2538"/>
+                                            <Setter Property="Foreground" Value="#FFFFFF"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </TabControl.Resources>
+
+                <!-- TAB 1: VIDEO 2K & SOURCE -->
+                <TabItem Header="Vídeo 2K+ y Captura">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="6">
+                        <StackPanel>
+                            <TextBlock Text="Origen de Imagen" FontSize="14" FontWeight="Bold" Margin="0,0,0,8"/>
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="170"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Modo de Captura:" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}"/>
+                                <ComboBox Grid.Row="0" Grid.Column="1" x:Name="CmbSourceMode" SelectionChanged="AnyVideoSettingChanged" Margin="0,0,0,8">
+                                    <ComboBoxItem Content="SteamVR directo"/>
+                                    <ComboBoxItem Content="Monitor / Escritorio Completo (DXGI / Parsec)"/>
+                                    <ComboBoxItem Content="Ventana de Juego Específica"/>
+                                </ComboBox>
+
+                                <TextBlock x:Name="LblTargetPicker" Grid.Row="1" Grid.Column="0" Text="Monitor / Ventana:" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}"/>
+                                <Grid Grid.Row="1" Grid.Column="1" Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox x:Name="CmbTargetPicker" SelectionChanged="AnyVideoSettingChanged"/>
+                                    <Button Grid.Column="2" Content="↻" ToolTip="Actualizar lista" Click="BtnRefreshTargets_Click" Padding="10,5"/>
+                                </Grid>
+
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Modo 3D / Lado a Lado:" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}"/>
+                                <ComboBox Grid.Row="2" Grid.Column="1" x:Name="CmbSbsMode" SelectionChanged="AnyVideoSettingChanged">
+                                    <ComboBoxItem Content="Nativo / SteamVR (Pass-through SBS)"/>
+                                    <ComboBoxItem Content="Duplicar 2D → SBS (Juegos normales)"/>
+                                    <ComboBoxItem Content="3D Simulado (Fake 3D Parallax)"/>
+                                </ComboBox>
+                            </Grid>
+
+                            <Separator Background="{StaticResource BorderSubtle}" Margin="0,4,0,12"/>
+
+                            <TextBlock Text="Resolución y Rendimiento (Sin límite 1080p)" FontSize="14" FontWeight="Bold" Margin="0,0,0,8"/>
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="170"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Resolución de Salida:" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}"/>
+                                <ComboBox Grid.Row="0" Grid.Column="1" x:Name="CmbResolution" SelectionChanged="CmbResolution_SelectionChanged" Margin="0,0,0,8"/>
+
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Ancho × Alto (px):" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}"/>
+                                <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,0,0,8">
+                                    <TextBox x:Name="TxtWidth" Width="90" Text="2560" LostFocus="CustomDim_LostFocus"/>
+                                    <TextBlock Text=" × " VerticalAlignment="Center" Margin="6,0"/>
+                                    <TextBox x:Name="TxtHeight" Width="90" Text="1440" LostFocus="CustomDim_LostFocus"/>
+                                    <TextBlock Text=" Resolución total de ambos ojos" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}" FontSize="11.5" Margin="8,0,0,0"/>
+                                </StackPanel>
+
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="FPS objetivo" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}"/>
+                                <ComboBox Grid.Row="2" Grid.Column="1" x:Name="CmbFps" SelectedValuePath="Tag" SelectionChanged="AnyVideoSettingChanged" Margin="0,0,0,8">
+                                    <ComboBoxItem Content="30 FPS" Tag="30"/>
+                                    <ComboBoxItem Content="45 FPS" Tag="45"/>
+                                    <ComboBoxItem Content="60 FPS" Tag="60"/>
+                                    <ComboBoxItem Content="72 FPS" Tag="72"/>
+                                    <ComboBoxItem Content="90 FPS" Tag="90"/>
+                                    <ComboBoxItem Content="120 FPS" Tag="120"/>
+                                    <ComboBoxItem Content="144 FPS" Tag="144"/>
+                                    <ComboBoxItem Content="165 FPS" Tag="165"/>
+                                </ComboBox>
+
+                                <TextBlock Grid.Row="3" Grid.Column="0" Text="Códec de Streaming:" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}"/>
+                                <ComboBox Grid.Row="3" Grid.Column="1" x:Name="CmbCodec" SelectionChanged="AnyVideoSettingChanged">
+                                    <ComboBoxItem Content="H.264 automático (hasta 4K)"/>
+                                    <ComboBoxItem Content="JPEG (compatibilidad)"/>
+                                </ComboBox>
+                            </Grid>
+
+                            <Grid Margin="0,6,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="170"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="75"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Bitrate H.264 (Mbps):" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}"/>
+                                <Slider Grid.Row="0" Grid.Column="1" x:Name="SldBitrate" Minimum="10" Maximum="120" TickFrequency="5" IsSnapToTickEnabled="True"
+                                        Value="45" ValueChanged="SldVideo_ValueChanged" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Row="0" Grid.Column="2" x:Name="LblBitrateVal" Text="45 Mbps" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Calidad JPEG (%):" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}" Margin="0,8,0,0"/>
+                                <Slider Grid.Row="1" Grid.Column="1" x:Name="SldJpegQuality" Minimum="45" Maximum="98" TickFrequency="1" IsSnapToTickEnabled="True"
+                                        Value="85" ValueChanged="SldVideo_ValueChanged" VerticalAlignment="Center" Margin="0,8,0,0"/>
+                                <TextBlock Grid.Row="1" Grid.Column="2" x:Name="LblJpegVal" Text="85%" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,8,0,0"/>
+
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Nitidez del visor" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}" Margin="0,8,0,0"/>
+                                <Slider Grid.Row="2" Grid.Column="1" x:Name="SldSharpness" Minimum="0" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True"
+                                        Value="30" ValueChanged="SldSharpness_ValueChanged" VerticalAlignment="Center" Margin="0,8,0,0"
+                                        AutomationProperties.Name="Nitidez del visor"/>
+                                <TextBlock Grid.Row="2" Grid.Column="2" x:Name="LblSharpnessVal" Text="30%" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,8,0,0"/>
+                            </Grid>
+
+                            <CheckBox x:Name="ChkStreamAudio" Content="Transmitir audio del PC al navegador del móvil (WASAPI Loopback)"
+                                      IsChecked="True" Checked="AnyVideoSettingChanged" Unchecked="AnyVideoSettingChanged" Margin="0,6,0,0"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- TAB 2: CARDBOARD LENSES & TRACKING -->
+                <TabItem Header="Lentes Cardboard y Tracking">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="6">
+                        <StackPanel>
+                            <TextBlock Text="Calibración Óptica en Tiempo Real (Cardboard)" FontSize="14" FontWeight="Bold" Margin="0,0,0,8"/>
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="175"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Perfil de Visor:" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}"/>
+                                <ComboBox Grid.Column="1" x:Name="CmbLensProfile" SelectionChanged="CmbLensProfile_SelectionChanged"/>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="175"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="65"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="28"/>
+                                    <RowDefinition Height="28"/>
+                                    <RowDefinition Height="28"/>
+                                    <RowDefinition Height="28"/>
+                                    <RowDefinition Height="28"/>
+                                    <RowDefinition Height="28"/>
+                                </Grid.RowDefinitions>
+
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Distorsión Barril (K1):" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}"/>
+                                <Slider Grid.Row="0" Grid.Column="1" x:Name="SldK1" Minimum="-0.1" Maximum="0.6" SmallChange="0.01" ValueChanged="SldLens_ValueChanged" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Row="0" Grid.Column="2" x:Name="LblK1" Text="0.34" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Distorsión Secundaria (K2):" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}"/>
+                                <Slider Grid.Row="1" Grid.Column="1" x:Name="SldK2" Minimum="-0.1" Maximum="0.5" SmallChange="0.01" ValueChanged="SldLens_ValueChanged" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Row="1" Grid.Column="2" x:Name="LblK2" Text="0.14" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Escala / Zoom Lente:" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}"/>
+                                <Slider Grid.Row="2" Grid.Column="1" x:Name="SldLensScale" Minimum="0.6" Maximum="1.4" SmallChange="0.01" ValueChanged="SldLens_ValueChanged" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Row="2" Grid.Column="2" x:Name="LblLensScale" Text="1.00" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+
+                                <TextBlock Grid.Row="3" Grid.Column="0" Text="Separación IPD (mm):" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}"/>
+                                <Slider Grid.Row="3" Grid.Column="1" x:Name="SldIpd" Minimum="50" Maximum="76" SmallChange="0.5" ValueChanged="SldLens_ValueChanged" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Row="3" Grid.Column="2" x:Name="LblIpd" Text="63.0" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+
+                                <TextBlock Grid.Row="4" Grid.Column="0" Text="Desplazamiento Vertical:" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}"/>
+                                <Slider Grid.Row="4" Grid.Column="1" x:Name="SldVOffset" Minimum="-0.15" Maximum="0.15" SmallChange="0.005" ValueChanged="SldLens_ValueChanged" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Row="4" Grid.Column="2" x:Name="LblVOffset" Text="0.00" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+
+                                <TextBlock Grid.Row="5" Grid.Column="0" Text="Aberración Cromática:" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}"/>
+                                <Slider Grid.Row="5" Grid.Column="1" x:Name="SldChroma" Minimum="0" Maximum="0.04" SmallChange="0.002" ValueChanged="SldLens_ValueChanged" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Row="5" Grid.Column="2" x:Name="LblChroma" Text="0.012" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+
+                            <Separator Background="{StaticResource BorderSubtle}" Margin="0,4,0,12"/>
+
+                            <TextBlock Text="Seguimiento de Cabeza y Mouse-Look (Juegos No-VR)" FontSize="14" FontWeight="Bold" Margin="0,0,0,8"/>
+
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="175"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="65"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="28"/>
+                                    <RowDefinition Height="28"/>
+                                </Grid.RowDefinitions>
+
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Suavizado Giroscopio:" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}"/>
+                                <Slider Grid.Row="0" Grid.Column="1" x:Name="SldSmooth" Minimum="0" Maximum="0.85" SmallChange="0.02" ValueChanged="SldTracking_ValueChanged" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Row="0" Grid.Column="2" x:Name="LblSmooth" Text="0.20" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Sensibilidad Mouse-Look:" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}"/>
+                                <Slider Grid.Row="1" Grid.Column="1" x:Name="SldMouseSens" Minimum="0.2" Maximum="4.0" SmallChange="0.1" ValueChanged="SldTracking_ValueChanged" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Row="1" Grid.Column="2" x:Name="LblMouseSens" Text="1.4x" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                            </Grid>
+
+                            <CheckBox x:Name="ChkNeckModel" Content="Modelo anatómico de cuello (simula desplazamiento natural al girar la cabeza)"
+                                      Checked="ChkTracking_Changed" Unchecked="ChkTracking_Changed" Margin="0,4,0,6"/>
+                            <CheckBox x:Name="ChkMouseInvertY" Content="Invertir eje vertical (Y) en Mouse-Look"
+                                      Checked="ChkTracking_Changed" Unchecked="ChkTracking_Changed"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+
+                <!-- TAB 3: STEAMVR & LOGS -->
+                <TabItem Header="SteamVR y Registro">
+                    <Grid Margin="6">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+
+                        <Border Grid.Row="0" Background="#121621" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" CornerRadius="10" Padding="12" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="Integración Nativa con SteamVR (Driver IVRVirtualDisplay)" FontSize="14" FontWeight="Bold" Margin="0,0,0,6"/>
+                                <TextBlock x:Name="LblSteamVrStatus" Text="Detectando SteamVR..." FontSize="12" Foreground="#93C5FD" Margin="0,0,0,10" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="LblSteamVrFrames" Foreground="{StaticResource TextMuted}" Margin="0,0,0,10" TextWrapping="Wrap"/>
+
+                                <WrapPanel Margin="0,0,0,10">
+                                    <Button Content="Activar controlador AuraVR" Background="#6366F1" BorderThickness="0"
+                                            Foreground="White" FontWeight="SemiBold" Margin="0,0,8,6" Click="BtnInstallDriver_Click"/>
+                                    <Button Content="Restaurar Driver Anterior" Margin="0,0,8,6" Click="BtnRestoreDriver_Click"/>
+                                    <Button x:Name="BtnLaunchSteamVr" Content="Iniciar servidor y abrir SteamVR" Background="#0EA5E9" BorderThickness="0" Foreground="White"
+                                            FontWeight="SemiBold" Margin="0,0,0,6" Click="BtnLaunchSteamVr_Click"/>
+                                </WrapPanel>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="175"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="65"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="28"/>
+                                        <RowDefinition Height="28"/>
+                                    </Grid.RowDefinitions>
+
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="FOV Virtual HMD (°):" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}"/>
+                                    <Slider Grid.Row="0" Grid.Column="1" x:Name="SldSteamFov" Minimum="80" Maximum="120" TickFrequency="2" IsSnapToTickEnabled="True"
+                                            ValueChanged="SldSteamVr_ValueChanged" VerticalAlignment="Center"/>
+                                    <TextBlock Grid.Row="0" Grid.Column="2" x:Name="LblSteamFov" Text="100°" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Supersampling (Render):" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}"/>
+                                    <Slider Grid.Row="1" Grid.Column="1" x:Name="SldRenderScale" Minimum="0.6" Maximum="1.6" SmallChange="0.05"
+                                            ValueChanged="SldSteamVr_ValueChanged" VerticalAlignment="Center"/>
+                                    <TextBlock Grid.Row="1" Grid.Column="2" x:Name="LblRenderScale" Text="1.00x" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Grid.Row="1" Text="Registro de Eventos" FontSize="13" FontWeight="Bold" Margin="0,0,0,6"/>
+                        <TextBox Grid.Row="2" x:Name="TxtLogs" IsReadOnly="True" VerticalScrollBarVisibility="Auto"
+                                 TextWrapping="Wrap" FontFamily="Consolas" FontSize="11.5" Background="#0A0D14" Padding="8"/>
+                    </Grid>
+                </TabItem>
+            </TabControl>
+        </Grid>
+    </Grid>
+</Window>

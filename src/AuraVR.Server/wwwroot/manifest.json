@@ -1,0 +1,9 @@
+{
+  "name": "AuraVR 2K Cardboard",
+  "short_name": "AuraVR 2K",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#000000",
+  "theme_color": "#0d1017"
+}

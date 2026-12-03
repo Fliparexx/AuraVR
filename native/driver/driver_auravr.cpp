@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 #include <cstdio>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <thread>
@@ -326,7 +327,7 @@ public:
 
     vr::DriverPose_t BuildCurrentPose() {
         std::lock_guard<std::mutex> lock(m_poseMutex);
-        m_latestPose.ReadLatest(m_ctrlShm);
+        m_latestPose.ReadLatest(m_ctrlShm, m_poseKinematicsShm);
         vr::DriverPose_t pose{};
         pose.qWorldFromDriverRotation = { 1.0, 0.0, 0.0, 0.0 };
         pose.qDriverFromHeadRotation = { 1.0, 0.0, 0.0, 0.0 };
@@ -345,11 +346,18 @@ public:
             QueryPerformanceCounter(&now);
             const auto ticks = now.QuadPart - static_cast<LONGLONG>(m_latestPose.timestampQpc);
             const double age = static_cast<double>(ticks) / m_qpcFreq.QuadPart;
-            if (age >= 0 && age <= 0.04) {
+            const double staleAfter = m_latestPose.hasKinematics ? 0.125 : 0.04;
+            if (age >= 0 && age <= staleAfter) {
                 pose.poseTimeOffset = -age;
-                pose.vecAngularVelocity[0] = m_latestPose.avx;
-                pose.vecAngularVelocity[1] = m_latestPose.avy;
-                pose.vecAngularVelocity[2] = m_latestPose.avz;
+                // A late positional sample still has a useful measured transform.
+                // Ease off prediction before holding it instead of extrapolating a dropout.
+                const double gain = m_latestPose.hasKinematics ? std::clamp((staleAfter - age) / 0.04, 0.0, 1.0) : 1;
+                pose.vecVelocity[0] = gain * m_latestPose.vx;
+                pose.vecVelocity[1] = gain * m_latestPose.vy;
+                pose.vecVelocity[2] = gain * m_latestPose.vz;
+                pose.vecAngularVelocity[0] = gain * m_latestPose.avx;
+                pose.vecAngularVelocity[1] = gain * m_latestPose.avy;
+                pose.vecAngularVelocity[2] = gain * m_latestPose.avz;
             }
         }
         return pose;
@@ -378,6 +386,13 @@ private:
                 m_ctrlShm->qw = 1.0;
                 m_ctrlShm->py = 1.65;
             }
+        }
+
+        m_hPoseKinematicsMap = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0,
+            sizeof(AuraVRPoseKinematicsShm), AURAVR_SHM_POSE_KINEMATICS);
+        if (m_hPoseKinematicsMap) {
+            m_poseKinematicsShm = static_cast<const AuraVRPoseKinematicsShm*>(
+                MapViewOfFile(m_hPoseKinematicsMap, FILE_MAP_READ, 0, 0, sizeof(AuraVRPoseKinematicsShm)));
         }
 
         size_t frameMapSize = sizeof(AuraVRFrameShmHeader) + AURAVR_MAX_FRAME_BYTES;
@@ -579,6 +594,8 @@ private:
         if (m_hFrameEvent) { CloseHandle(m_hFrameEvent); m_hFrameEvent = nullptr; }
         if (m_frameShm) { UnmapViewOfFile(m_frameShm); m_frameShm = nullptr; }
         if (m_hFrameMap) { CloseHandle(m_hFrameMap); m_hFrameMap = nullptr; }
+        if (m_poseKinematicsShm) { UnmapViewOfFile(m_poseKinematicsShm); m_poseKinematicsShm = nullptr; }
+        if (m_hPoseKinematicsMap) { CloseHandle(m_hPoseKinematicsMap); m_hPoseKinematicsMap = nullptr; }
         if (m_ctrlShm) { UnmapViewOfFile(m_ctrlShm); m_ctrlShm = nullptr; }
         if (m_hCtrlMap) { CloseHandle(m_hCtrlMap); m_hCtrlMap = nullptr; }
     }
@@ -602,6 +619,8 @@ private:
 
     HANDLE m_hCtrlMap = nullptr;
     AuraVRControlShm* m_ctrlShm = nullptr;
+    HANDLE m_hPoseKinematicsMap = nullptr;
+    const AuraVRPoseKinematicsShm* m_poseKinematicsShm = nullptr;
     HANDLE m_hFrameMap = nullptr;
     AuraVRFrameShmHeader* m_frameShm = nullptr;
     HANDLE m_hFrameEvent = nullptr;
@@ -671,7 +690,10 @@ public:
         if (m_handsMap) { CloseHandle(m_handsMap); m_handsMap = nullptr; }
         m_latestHands = {};
         m_handArrivalQpc = 0;
-        for (auto& added : m_handAdded) added = false;
+        for (size_t i = 0; i < 2; ++i) {
+            m_handAdded[i] = false;
+            m_handSeen[i] = false;
+        }
         VR_CLEANUP_SERVER_DRIVER_CONTEXT();
     }
 
@@ -701,13 +723,19 @@ public:
         const double silence = (now.QuadPart - m_handArrivalQpc) / static_cast<double>(m_handClock.QuadPart);
         // Use receipt time for link health, capture time for pose prediction.
         const bool connected = m_latestHands.enabled && silence < 5.0;
-        const bool fresh = age >= 0 && age < 0.50 && silence < 0.18;
+        const bool fresh = age >= 0 && age < 0.75 && silence < 0.42;
         for (size_t i = 0; i < 2; ++i) {
-            if (connected && !m_handAdded[i]) {
+            const auto& hand = m_latestHands.hands[i];
+            // Register a role only when that hand has actually been tracked.
+            // After registration, brief tracking loss leaves its connection alone.
+            if (!connected) m_handSeen[i] = false;
+            else if (fresh && (hand.flags & AURAVR_HAND_TRACKED)) m_handSeen[i] = true;
+            const bool handConnected = connected && m_handSeen[i];
+            if (handConnected && !m_handAdded[i]) {
                 m_handAdded[i] = vr::VRServerDriverHost()->TrackedDeviceAdded(
                     i == 0 ? "AURAVR-HAND-L" : "AURAVR-HAND-R", vr::TrackedDeviceClass_Controller, &m_hands[i]);
             }
-            if (m_handAdded[i]) m_hands[i].Publish(m_latestHands.hands[i], connected, fresh, age, silence,
+            if (m_handAdded[i]) m_hands[i].Publish(hand, handConnected, fresh, age, silence,
                 m_latestHands.timestampQpc / static_cast<double>(m_handClock.QuadPart));
         }
     }
@@ -719,6 +747,7 @@ private:
     AuraHmdDriver* m_hmd = nullptr;
     AuraHandController m_hands[2]{AuraHandController(true), AuraHandController(false)};
     bool m_handAdded[2]{};
+    bool m_handSeen[2]{};
     HANDLE m_handsMap = nullptr;
     const AuraVRHandsShm* m_handsShm = nullptr;
     AuraVRHandsShm m_latestHands{};

@@ -46,6 +46,7 @@ public class WebStreamingServer : IDisposable
     private readonly AppConfig _config;
     private readonly HeadTrackingProcessor _headTracker = new();
     private readonly CameraHandTracking _cameraHands = new();
+    private readonly SpatialHeadTracking _spatialHead = new();
     private readonly MouseLookService _mouseLook = new();
     private readonly AudioStreamer _audioStreamer = new();
     private readonly ConcurrentDictionary<Guid, ClientSession> _clients = new();
@@ -181,7 +182,8 @@ public class WebStreamingServer : IDisposable
         lock (_trackingLock)
         {
             _headTracker.Recenter();
-            _cameraHands.Reset();
+            _spatialHead.Reset();
+            _cameraHands.Reset(keepConnection: CameraControllersAllowed);
             _mouseLook.Reset();
         }
         Log("Vista recentrada.");
@@ -331,6 +333,7 @@ public class WebStreamingServer : IDisposable
         {
             _trackingClient = null;
             _headTracker.Reset();
+            _spatialHead.Reset();
             _cameraHands.Reset();
             _mouseLook.Reset();
             _lastYaw = _lastPitch = _lastRoll = 0;
@@ -552,7 +555,8 @@ public class WebStreamingServer : IDisposable
                 {
                     _trackingClient = null;
                     _headTracker.Reset();
-                    _cameraHands.Reset();
+                    _spatialHead.Reset();
+                    _cameraHands.Reset(keepConnection: CameraControllersAllowed);
                     _mouseLook.Reset();
                 }
             }
@@ -631,18 +635,38 @@ public class WebStreamingServer : IDisposable
                         _trackingClient ??= session.Id;
                         if (_trackingClient != session.Id) continue;
                         var pose = _headTracker.Update(input, _config.GyroSmoothing, _config.NeckModelEnabled, sensorTimeMs);
-                        if (CameraControllersAllowed) _cameraHands.AddHeadPose(pose, sensorTimeMs);
-                        _lastYaw = pose.YawDeg;
-                        _lastPitch = pose.PitchDeg;
-                        _lastRoll = pose.RollDeg;
-
-                        NativeBridge.AuraVR_UpdatePose(
-                            pose.Rotation.X, pose.Rotation.Y, pose.Rotation.Z, pose.Rotation.W,
-                            pose.Position.X, pose.Position.Y, pose.Position.Z,
-                            pose.AngularVelocity.X, pose.AngularVelocity.Y, pose.AngularVelocity.Z);
+                        _spatialHead.AddGyro(pose.Rotation, sensorTimeMs);
+                        if (_config.SourceMode != CaptureSourceMode.SteamVR || !_spatialHead.HasPosition(TrackingNowMs))
+                        {
+                            var view = _config.SourceMode == CaptureSourceMode.SteamVR
+                                ? _spatialHead.Fallback(pose) : new SpatialHeadSample(pose, pose, Vector3.Zero);
+                            if (CameraControllersAllowed) _cameraHands.AddHeadPose(view.Camera, sensorTimeMs);
+                            PublishHead(view, ageMicros: null);
+                        }
 
                         if (_config.MouseLookEnabled && _config.SourceMode != CaptureSourceMode.SteamVR)
                             _mouseLook.ApplyHeadDelta(pose.DeltaYawDeg, pose.DeltaPitchDeg, _config.MouseLookSensitivity, _config.MouseLookInvertY);
+                    }
+                }
+                else if (res.MessageType == WebSocketMessageType.Binary && res.Count == SpatialCameraSample.PacketSize && buf[0] == 0x12)
+                {
+                    lock (_trackingLock)
+                    {
+                        if (_config.SourceMode != CaptureSourceMode.SteamVR) continue;
+                        if (buf[1] == 0 && _trackingClient == session.Id)
+                            _spatialHead.LosePosition();
+                        if (buf[1] != 1 || !SpatialCameraSample.TryRead(buf.AsSpan(0, res.Count), out var observation)) continue;
+                        _trackingClient ??= session.Id;
+                        if (_trackingClient != session.Id) continue;
+                        var arrival = TrackingNowMs;
+                        var previouslySpatial = _spatialHead.HasPosition(arrival);
+                        if (!_spatialHead.Observe(observation, arrival, out var view)) continue;
+                        if (CameraControllersAllowed)
+                        {
+                            if (!previouslySpatial) _cameraHands.ClearViewHistory();
+                            _cameraHands.AddHeadPose(view.Camera, observation.CaptureMs);
+                        }
+                        PublishHead(view, observation.AgeMicros);
                     }
                 }
                 else if (res.MessageType == WebSocketMessageType.Binary &&
@@ -663,6 +687,25 @@ public class WebStreamingServer : IDisposable
             catch (OperationCanceledException) { break; }
             catch (Exception ex) { Log($"Error de recepción ({session.RemoteIp}): {ex.Message}"); break; }
         }
+    }
+
+    private static double TrackingNowMs => Stopwatch.GetTimestamp() * (1000.0 / Stopwatch.Frequency);
+
+    private void PublishHead(SpatialHeadSample view, uint? ageMicros)
+    {
+        var pose = view.Head;
+        _lastYaw = pose.YawDeg;
+        _lastPitch = pose.PitchDeg;
+        _lastRoll = pose.RollDeg;
+        if (ageMicros is uint age)
+            NativeBridge.AuraVR_UpdatePoseAt(pose.Rotation.X, pose.Rotation.Y, pose.Rotation.Z, pose.Rotation.W,
+                pose.Position.X, pose.Position.Y, pose.Position.Z,
+                pose.AngularVelocity.X, pose.AngularVelocity.Y, pose.AngularVelocity.Z,
+                view.LinearVelocity.X, view.LinearVelocity.Y, view.LinearVelocity.Z, age);
+        else
+            NativeBridge.AuraVR_UpdatePose(pose.Rotation.X, pose.Rotation.Y, pose.Rotation.Z, pose.Rotation.W,
+                pose.Position.X, pose.Position.Y, pose.Position.Z,
+                pose.AngularVelocity.X, pose.AngularVelocity.Y, pose.AngularVelocity.Z);
     }
 
     private async Task HandleJsonControlAsync(ClientSession session, string json, CancellationToken ct)
@@ -741,6 +784,8 @@ public class WebStreamingServer : IDisposable
                     sharpness = Math.Clamp(_config.ViewerSharpness, 0, 100),
                     timestampedPose = true,
                     cameraControllers = CameraControllersAllowed,
+                    cameraOpticalPosition = true,
+                    spatialMarker = _config.SourceMode == CaptureSourceMode.SteamVR,
                     width = _config.TargetWidth,
                     height = _config.TargetHeight,
                     fps = _config.TargetFps,

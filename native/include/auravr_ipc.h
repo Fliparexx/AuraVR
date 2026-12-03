@@ -11,6 +11,7 @@ extern "C" {
 #define AURAVR_SHM_CONTROL L"Local\\AuraVR_Control_v2"
 #define AURAVR_SHM_FRAME   L"Local\\AuraVR_Frame_v2"
 #define AURAVR_EVT_FRAME   L"Local\\AuraVR_FrameReady_v2"
+#define AURAVR_SHM_POSE_KINEMATICS L"Local\\AuraVR_PoseKinematics_v1"
 
 #define AURAVR_MAX_FRAME_WIDTH  3840u
 #define AURAVR_MAX_FRAME_HEIGHT 2160u
@@ -58,6 +59,15 @@ typedef struct AuraVRControlShm {
     uint8_t reserved2[7];
 } AuraVRControlShm;
 
+/* Optional extension. AuraVRControlShm::poseSeq guards both maps. */
+typedef struct AuraVRPoseKinematicsShm {
+    uint64_t poseSeq;
+    uint64_t poseTimestampQpc;
+    double vx; /* meters/second in the same driver world space as position */
+    double vy;
+    double vz;
+} AuraVRPoseKinematicsShm;
+
 typedef struct AuraVRFrameShmHeader {
     volatile uint64_t frameSeq;
     uint32_t magic;
@@ -72,4 +82,6 @@ typedef struct AuraVRFrameShmHeader {
 
 #ifdef __cplusplus
 }
+static_assert(sizeof(AuraVRControlShm) == 176, "The v2 IPC layout must remain compatible");
+static_assert(sizeof(AuraVRPoseKinematicsShm) == 40, "Unexpected pose kinematics IPC layout");
 #endif

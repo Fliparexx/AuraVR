@@ -1,16 +1,17 @@
-import { handBounds } from './hand-search.mjs?v=3';
-import { HandIdentity } from './hand-identity.mjs';
+import { handBounds } from './hand-search.mjs?v=7';
+import { HandIdentity } from './hand-identity.mjs?v=3';
+import { palmWidthInMeters } from './hand-observation.mjs';
+import { measureDepth, trackDepth } from './hand-depth.mjs';
 
-const palmWidth = 0.078;
 const horizontalImageSpan = 2 * Math.tan(35 * Math.PI / 180);
 const pinchTips = [8, 12, 16, 20];
 const buttonBits = [2, 8, 16, 32];
 const fingers = [[5, 6, 8], [9, 10, 12], [13, 14, 16], [17, 18, 20]];
-const palmSpans = [[5, 17], [0, 5], [0, 9], [0, 13], [0, 17], [5, 13], [9, 17]];
 const stickClick = 1 << 6;
 const menu = 1 << 7;
 const system = 1 << 8;
 const thumbRest = 1 << 9;
+const opticalPosition = 1 << 10;
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const vec = (point) => [point.x, -point.y, -point.z];
@@ -84,30 +85,6 @@ function palmCenter(image) {
   };
 }
 
-function estimatePosition(image, world, aspect, center, width, imageSpan) {
-  // Fit the projected scale across the palm. Using the longest span alone jumps
-  // between different axes when the hand turns or the finger estimates fluctuate.
-  let xy = 0;
-  let xx = 0;
-  for (const [a, b] of palmSpans) {
-    const imageSpan = Math.hypot(image[a].x - image[b].x, (image[a].y - image[b].y) / aspect);
-    const palmSpan = Math.hypot(world[a].x - world[b].x, world[a].y - world[b].y);
-    xy += imageSpan * palmSpan;
-    xx += imageSpan * imageSpan;
-  }
-  if (xx < 0.00008) return null;
-  // Use both palm dimensions as a size reference when the outer knuckles overlap.
-  const length = (distance(world[0], world[9]) + distance(world[0], world[13])) / 2;
-  const size = Math.hypot(width, 0.94 * length) / Math.SQRT2;
-  const rayX = (center.x - 0.5) * imageSpan;
-  const rayY = (0.5 - center.y) * imageSpan / aspect;
-  // A tiny peripheral palm on an ultra-wide lens can overestimate depth. Keep the
-  // direction while bounding its reach so the PC can still accept the pose.
-  const maxDepth = Math.min(1.2, 1.35 / Math.hypot(rayX, rayY, 1));
-  const depth = clamp(xy / xx * palmWidth / size / imageSpan, 0.16, maxDepth);
-  return [rayX * depth, rayY * depth, -depth];
-}
-
 function pinchDistances(image, world, aspect, width) {
   const planarGap = (a, b) => Math.hypot(a.x - b.x, (a.y - b.y) / aspect);
   const palm = Math.hypot(width, 0.94 * distance(world[0], world[9])) / Math.SQRT2;
@@ -163,16 +140,19 @@ function updatePinch(state, distances, indexBend, time) {
   }
 }
 
-const newState = () => ({ center: null, seenAt: -Infinity, missingSince: null, rotation: null, rotationAt: -Infinity,
+const newState = () => ({ center: null, depth: null, depthEstimate: null, pendingDepth: null,
+  seenAt: -Infinity, missingSince: null, rotation: null, rotationAt: -Infinity,
   pinch: -1, pendingPinch: -1, pinchSince: 0, releaseSince: null, grip: false,
   stickAnchor: null, stickClickArmed: false, stickClicked: false, shortcutSince: null, lastShortcut: -Infinity });
 
 export class CameraGestures {
   states = [newState(), newState()];
   identity = new HandIdentity();
+  observations = [null, null];
 
   update(result, aspect, swapHands, time) {
     const hands = [null, null];
+    this.observations.fill(null);
     const candidates = [];
     for (let index = 0; index < result.landmarks.length; index++) {
       const label = result.handedness?.[index]?.[0];
@@ -195,6 +175,7 @@ export class CameraGestures {
       if (this.states[side].trackId !== track.id)
         this.states[side] = { ...newState(), trackId: track.id };
       hands[side] = this.track(this.states[side], candidates[i], aspect, side === 0, time);
+      if (hands[side]) this.observations[side] = { id: track.id, image: candidates[i].image };
     }
     for (let side = 0; side < hands.length; side++) {
       if (hands[side]) continue;
@@ -204,11 +185,26 @@ export class CameraGestures {
     return hands;
   }
 
+  continuePosition(side, estimate, aspect, time) {
+    const state = this.states[side];
+    if (!estimate || estimate.confidence < 0.90 || !state.center || !state.rotation ||
+        estimate.referenceTime !== state.seenAt || time - state.seenAt > 205) return null;
+    const x = state.center.x + estimate.x, y = state.center.y + estimate.y;
+    if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return null;
+    const span = this.imageSpan ?? horizontalImageSpan;
+    // Image tracking measures displacement. Keep depth and rotation from the last neural observation.
+    return { flags: 1 | opticalPosition, position: [(x - 0.5) * span * state.depth,
+      (0.5 - y) * span * state.depth / aspect, -state.depth], rotation: state.rotation, stick: [0, 0] };
+  }
+
   track(state, { image, world, center }, aspect, left, time) {
-    let width = distance(world[5], world[17]);
-    if (width < 0.025) width = 0.94 * distance(world[0], world[9]);
-    if (!(width >= 0.025 && width <= 0.16)) return null;
-    const position = estimatePosition(image, world, aspect, center, width, this.imageSpan ?? horizontalImageSpan);
+    const width = palmWidthInMeters(world);
+    if (!width) return null;
+    const age = time - state.seenAt;
+    const resumed = state.center !== null && state.missingSince !== null;
+    const movedOnReturn = resumed && Math.hypot(center.x - state.center.x, (center.y - state.center.y) / aspect) > 0.16;
+    const measurement = measureDepth(image, world, aspect, center, width, this.imageSpan ?? horizontalImageSpan);
+    if (!measurement) return null;
     let rotation = palmOrientation(world, left, time - state.seenAt <= 150 ? state.rotation : null);
     if (rotation) {
       state.rotation = rotation;
@@ -216,19 +212,18 @@ export class CameraGestures {
     } else if (time - state.rotationAt <= 110) {
       rotation = state.rotation;
     }
-    if (!position?.every(Number.isFinite) || !rotation?.every(Number.isFinite)) return null;
-    const age = time - state.seenAt;
-    const resumed = state.center !== null && state.missingSince !== null;
-    const movedOnReturn = resumed && Math.hypot(center.x - state.center.x, (center.y - state.center.y) / aspect) > 0.16;
-    if (state.center && (age > 400 || movedOnReturn || (resumed && age > 125))) {
+    if (!rotation?.every(Number.isFinite)) return null;
+    if (state.center && (age > 400 || movedOnReturn || (resumed && age > 240))) {
       Object.assign(state, newState(), { rotation, rotationAt: time });
     } else if (resumed) {
       // Keep the same gesture across a brief occlusion, without counting invisible time as a hold.
       if (state.shortcutSince !== null) state.shortcutSince += age;
       state.pinchSince += age;
     }
+    const position = trackDepth(measurement, state, age);
     state.missingSince = null;
     state.center = center;
+    state.depth = -position[2];
     state.seenAt = time;
 
     const distances = pinchDistances(image, world, aspect, width);

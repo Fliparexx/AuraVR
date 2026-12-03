@@ -9,9 +9,20 @@ export function travel(track, age) {
   return { x: clamp(track.vx * horizon, -0.13, 0.13), y: clamp(track.vy * horizon, -0.13, 0.13) };
 }
 
+function reappearanceDistance(track, hand, aspect, time) {
+  if (!track.center || track.side === null || time - track.seenAt > 1350) return null;
+  const distance = Math.hypot(hand.center.x - track.center.x, (hand.center.y - track.center.y) / aspect);
+  const sizeChange = Math.abs(Math.log(hand.scale / track.scale));
+  const expectedSide = track.side === 0 ? -1 : 1;
+  const sameScreenSide = expectedSide * (hand.center.x - 0.5) > 0.05;
+  return distance < 0.14 && sizeChange < 0.7 && (sameScreenSide || expectedSide * hand.evidence > -0.55)
+    ? distance : null;
+}
+
 function matchCost(track, hand, aspect, time) {
   const age = time - track.seenAt;
-  if (!track.center || age > 650) return 0.245;
+  if (!track.center) return 0.245;
+  if (age > 650) return 0.10 + (reappearanceDistance(track, hand, aspect, time) ?? 0.145);
   const motion = travel(track, age);
   const distance = Math.hypot(hand.center.x - track.center.x - motion.x,
     (hand.center.y - track.center.y - motion.y) / aspect);
@@ -44,7 +55,11 @@ export class HandIdentity {
       const track = matched[i], hand = hands[i];
       const age = time - track.seenAt;
       if (!track.center || age > 650 || cost(track, hand) > 0.41) {
-        Object.assign(track, freshTrack(), { id: this.nextId++, vote: hand.evidence });
+        // Remember the controller through a brief occlusion, but start new
+        // motion, gesture and image history as soon as the hand reappears.
+        const resumed = reappearanceDistance(track, hand, aspect, time) !== null;
+        Object.assign(track, freshTrack(), { id: this.nextId++, side: resumed ? track.side : null,
+          vote: resumed ? 0.75 * track.vote + 0.25 * hand.evidence : hand.evidence });
       } else {
         const dt = Math.max(1, age);
         const blend = 1 - Math.exp(-Math.min(dt, 90) / 100);
@@ -57,14 +72,22 @@ export class HandIdentity {
       Object.assign(track, { center: hand.center, bounds: hand.bounds, scale: hand.scale, seenAt: time });
     }
     if (matched.length === 2) {
-      first.side = sidePreference(first) <= sidePreference(second) ? 0 : 1;
+      const linked = first.side !== null && second.side === 1 - first.side;
+      const bothDisagree = first.side === 0 ? first.vote > 0.48 && second.vote < -0.48 :
+        first.vote < -0.48 && second.vote > 0.48;
+      if (!linked || bothDisagree) {
+        first.side = sidePreference(first) <= sidePreference(second) ? 0 : 1;
+      }
       second.side = 1 - first.side;
     } else {
       let preference = sidePreference(first);
-      // If the other palm was visible very recently, avoid taking its controller on a weak vote.
-      if (second.side !== null && time - second.seenAt < 200)
+      if (first.side === null && second.side !== null && time - second.seenAt < 200)
         preference += (second.side === 0 ? 1 : -1) * 0.32;
-      first.side = preference < 0 ? 0 : 1;
+      // A palm can cross the screen with no reliable handedness label. Keep its
+      // controller until repeated anatomical evidence supports changing sides.
+      if (first.side === null) first.side = preference < 0 ? 0 : 1;
+      else if (first.side === 0 && first.vote > 0.48) first.side = 1;
+      else if (first.side === 1 && first.vote < -0.48) first.side = 0;
     }
     return matched;
   }

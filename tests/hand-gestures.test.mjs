@@ -72,14 +72,30 @@ test('a V with the thumb on the folded fingers survives a missed frame and requi
 
 function observe(tracker, entries, time, swap = false) {
   const result = { landmarks: [], worldLandmarks: [], handedness: [] };
-  for (const [x, label, confidence = .96] of entries) {
+  for (const [x, label, confidence = .96, scale = 1] of entries) {
     const palm = openHand();
     result.worldLandmarks.push(palm);
-    result.landmarks.push(palm.map(p => ({ x: x + p.x, y: .5 + p.y, z: p.z })));
+    result.landmarks.push(palm.map(p => ({ x: x + scale * p.x, y: .5 + scale * p.y, z: p.z })));
     result.handedness.push(label ? [{categoryName: label, score: confidence}] : []);
   }
   return tracker.update(result, 1, swap, time);
 }
+
+test('image displacement continues only position from its matching neural reference', () => {
+  const tracker = new CameraGestures();
+  const [measured] = observe(tracker, [[.32, 'Left']], 20);
+  assert.ok(measured);
+  assert.deepEqual(observe(tracker, [], 85), [null, null]);
+  const shift = { x: .04, y: -.01, confidence: .94, referenceTime: 20 };
+  const pose = tracker.continuePosition(0, shift, 1, 85);
+  assert.equal(pose.flags, 1025);
+  assert.notEqual(pose.position[0], measured.position[0]);
+  assert.equal(pose.position[2], measured.position[2]);
+  assert.deepEqual(pose.rotation, measured.rotation);
+  assert.equal(tracker.continuePosition(0, { ...shift, referenceTime: 10 }, 1, 100), null);
+  assert.equal(tracker.continuePosition(0, shift, 1, 240), null);
+  assert.equal(tracker.continuePosition(1, shift, 1, 85), null);
+});
 
 test('corrects a wrong first label after sustained evidence, while ignoring a single bad frame', () => {
   const tracker = new CameraGestures();
@@ -88,6 +104,83 @@ test('corrects a wrong first label after sustained evidence, while ignoring a si
   assert.ok(observe(tracker, [[.65,'Right']], 440)[1]);
   assert.ok(observe(tracker, [[.65,'Left']], 473)[1]);
   assert.ok(observe(tracker, [[.65,null]], 506)[1]);
+});
+
+test('a nearby hand keeps its controller through an occlusion followed by a wrong label', () => {
+  const tracker = new CameraGestures();
+  assert.ok(observe(tracker, [[.72, 'Right']], 20)[1]);
+  assert.ok(observe(tracker, [[.74, 'Right']], 85)[1]);
+  const originalId = tracker.states[1].trackId;
+  assert.deepEqual(observe(tracker, [], 350), [null, null]);
+  assert.ok(observe(tracker, [[.70, 'Left']], 935)[1]);
+  assert.notEqual(tracker.states[1].trackId, originalId, 'a returning hand starts new gesture history');
+});
+
+test('one palm with weak handedness evidence keeps its controller when it crosses the frame', () => {
+  const tracker = new CameraGestures();
+  assert.ok(observe(tracker, [[.33, null]], 0)[0]);
+  for (let i = 1; i <= 24; i++) {
+    const x = .33 + .021 * i;
+    const [left, right] = observe(tracker, [[x, i % 2 ? 'Right' : null, .65]], i * 33);
+    assert.ok(left, 'still assigned to the left controller');
+    assert.equal(right, null);
+  }
+});
+
+test('accepts a small palm found by a crop and rejects collapsed landmarks', () => {
+  const tracker = new CameraGestures();
+  const [distant] = observe(tracker, [[.3, 'Left', .96, .04]], 0);
+  assert.ok(distant?.flags & 1);
+  assert.ok(distant.position.every(Number.isFinite));
+  assert.ok(distant.position[2] < -.8);
+  assert.equal(observe(tracker, [[.3, 'Left', .96, 0]], 33)[0], null);
+});
+
+test('filters distant depth jitter while following the new ray and sustained changes', () => {
+  const tracker = new CameraGestures();
+  const reference = new CameraGestures();
+  tracker.imageSpan = reference.imageSpan = 2.5;
+  const [start] = observe(tracker, [[.48, 'Left', .96, .5]], 0);
+  const next = [[.52, 'Left', .96, .32]];
+  const [raw] = observe(reference, next, 33);
+  const [filtered] = observe(tracker, next, 33);
+  assert.ok(filtered.position[0] > 0, 'new camera ray applies on the first sample');
+  assert.ok(start.position[2] - filtered.position[2] < .55 * (start.position[2] - raw.position[2]));
+  assert.ok(filtered.position[2] < start.position[2]);
+  let settled;
+  for (let i = 2; i <= 10; i++) [settled] = observe(tracker, next, i * 33);
+  assert.ok(Math.abs(settled.position[2] - raw.position[2]) < .025);
+});
+
+function perspectiveSample(depth, angle = 0, distort = false) {
+  const tracker = new CameraGestures();
+  const aspect = 4 / 3;
+  tracker.imageSpan = 2.2;
+  const world = openHand().map(({x, y}) => ({
+    x: x * Math.cos(angle), y, z: -x * Math.sin(angle)
+  }));
+  const image = world.map(({x, y, z}) => ({
+    x: 0.5 + (0.23 + x) / ((depth + z) * tracker.imageSpan),
+    y: 0.5 + (-0.025 + y) * aspect / ((depth + z) * tracker.imageSpan), z
+  }));
+  if (distort) image[17].x += 0.18;
+  const result = { landmarks: [image], worldLandmarks: [world],
+    handedness: [[{ categoryName: 'Right', score: .98 }]] };
+  return tracker.update(result, aspect, false, 0)[1].position;
+}
+
+test('depth is steady when an off-center palm rolls or one knuckle has a bad projection', () => {
+  const frontal = perspectiveSample(.65);
+  const rolled = perspectiveSample(.65, .95);
+  const noisy = perspectiveSample(.65, .95, true);
+  assert.ok(Math.abs(frontal[2] - rolled[2]) < .02);
+  assert.ok(Math.abs(rolled[2] - noisy[2]) < .02);
+});
+
+test('distance remains ordered near the soft reach limit', () => {
+  const [near, middle, far] = [0.8, 1.16, 1.45].map(depth => -perspectiveSample(depth)[2]);
+  assert.ok(middle > near + .2);
+  assert.ok(far > middle + .04 && far < 1.3);
 });
 
 test('maintains both anatomical sides crossing the middle, reversing detection order and briefly occluding one hand', () => {

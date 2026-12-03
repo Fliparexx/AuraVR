@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <mutex>
 
 #include "auravr_ipc.h"
@@ -204,7 +205,8 @@ public:
 
     void UpdatePose(double qx, double qy, double qz, double qw,
                     double px, double py, double pz,
-                    double avx, double avy, double avz) {
+                    double avx, double avy, double avz,
+                    const double* velocity = nullptr, uint32_t sampleAgeMicros = 0) {
         std::lock_guard<std::mutex> lock(m_ipcMutex);
         if (!m_ctrlShm) return;
         uint64_t nextSeq = m_ctrlShm->poseSeq | 1;
@@ -222,7 +224,22 @@ public:
         m_ctrlShm->avz = avz;
         LARGE_INTEGER now{};
         QueryPerformanceCounter(&now);
-        m_ctrlShm->poseTimestampQpc = static_cast<uint64_t>(now.QuadPart);
+        const auto ago = static_cast<LONGLONG>(std::min(sampleAgeMicros, 1000000u)) * m_poseClock.QuadPart / 1000000;
+        const auto timestamp = static_cast<uint64_t>(std::max<LONGLONG>(0, now.QuadPart - ago));
+        m_ctrlShm->poseTimestampQpc = timestamp;
+        if (m_poseKinematicsShm) {
+            if (velocity) {
+                *m_poseKinematicsShm = {
+                    nextSeq + 1, timestamp,
+                    std::isfinite(velocity[0]) ? velocity[0] : 0,
+                    std::isfinite(velocity[1]) ? velocity[1] : 0,
+                    std::isfinite(velocity[2]) ? velocity[2] : 0
+                };
+            } else {
+                // An explicit legacy/fallback write ends any earlier linear prediction.
+                m_poseKinematicsShm->poseSeq = 0;
+            }
+        }
         MemoryBarrier();
         m_ctrlShm->poseSeq = nextSeq + 1;
     }
@@ -333,6 +350,7 @@ private:
 
     void OpenIpc() {
         std::lock_guard<std::mutex> lock(m_ipcMutex);
+        QueryPerformanceFrequency(&m_poseClock);
         m_hCtrlMap = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(AuraVRControlShm), AURAVR_SHM_CONTROL);
         if (m_hCtrlMap) {
             bool existed = (GetLastError() == ERROR_ALREADY_EXISTS);
@@ -350,6 +368,12 @@ private:
                 m_ctrlShm->qw = 1.0;
                 m_ctrlShm->py = 1.65;
             }
+        }
+        m_hPoseKinematicsMap = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0,
+            sizeof(AuraVRPoseKinematicsShm), AURAVR_SHM_POSE_KINEMATICS);
+        if (m_hPoseKinematicsMap) {
+            m_poseKinematicsShm = static_cast<AuraVRPoseKinematicsShm*>(
+                MapViewOfFile(m_hPoseKinematicsMap, FILE_MAP_WRITE, 0, 0, sizeof(AuraVRPoseKinematicsShm)));
         }
         size_t frameMapSize = sizeof(AuraVRFrameShmHeader) + AURAVR_MAX_FRAME_BYTES;
         m_hFrameMap = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, static_cast<DWORD>(frameMapSize), AURAVR_SHM_FRAME);
@@ -369,6 +393,12 @@ private:
         WriteHands(0, {}, {});
         if (m_handsShm) { UnmapViewOfFile(m_handsShm); m_handsShm = nullptr; }
         if (m_hHandsMap) { CloseHandle(m_hHandsMap); m_hHandsMap = nullptr; }
+        if (m_poseKinematicsShm) {
+            m_poseKinematicsShm->poseSeq = 0;
+            UnmapViewOfFile(m_poseKinematicsShm);
+            m_poseKinematicsShm = nullptr;
+        }
+        if (m_hPoseKinematicsMap) { CloseHandle(m_hPoseKinematicsMap); m_hPoseKinematicsMap = nullptr; }
         if (m_ctrlShm) m_ctrlShm->hmdConnected = 0;
         if (m_hFrameEvent) { CloseHandle(m_hFrameEvent); m_hFrameEvent = nullptr; }
         if (m_frameShm) { UnmapViewOfFile(m_frameShm); m_frameShm = nullptr; }
@@ -1446,6 +1476,9 @@ private:
 
     HANDLE m_hCtrlMap = nullptr;
     AuraVRControlShm* m_ctrlShm = nullptr;
+    LARGE_INTEGER m_poseClock{};
+    HANDLE m_hPoseKinematicsMap = nullptr;
+    AuraVRPoseKinematicsShm* m_poseKinematicsShm = nullptr;
     HANDLE m_hFrameMap = nullptr;
     AuraVRFrameShmHeader* m_frameShm = nullptr;
     HANDLE m_hFrameEvent = nullptr;
@@ -1536,6 +1569,14 @@ __declspec(dllexport) void AuraVR_UpdatePose(double qx, double qy, double qz, do
                                              double px, double py, double pz,
                                              double avx, double avy, double avz) {
     g_engine.UpdatePose(qx, qy, qz, qw, px, py, pz, avx, avy, avz);
+}
+
+__declspec(dllexport) void AuraVR_UpdatePoseAt(double qx, double qy, double qz, double qw,
+                                               double px, double py, double pz,
+                                               double avx, double avy, double avz,
+                                               double vx, double vy, double vz, uint32_t sampleAgeMicros) {
+    const double velocity[3]{vx, vy, vz};
+    g_engine.UpdatePose(qx, qy, qz, qw, px, py, pz, avx, avy, avz, velocity, sampleAgeMicros);
 }
 
 __declspec(dllexport) void AuraVR_ForceKeyFrame() {

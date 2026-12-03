@@ -63,9 +63,34 @@
       </details>
 
       <details class="viewer-settings">
+        <summary>Posición de cabeza 6DoF</summary>
+        <label><input id="spatialEnabled" type="checkbox" disabled /> Seguir un marcador fijo</label>
+        <a href="/spatial-marker-print.html" target="_blank" rel="noopener" class="sec-btn">Abrir marcador para imprimir</a>
+        <label>Ancho medido del QR sin borde blanco (mm)
+          <input id="spatialSize" type="number" min="60" max="400" value="125" />
+        </label>
+        <label>Distancia de calibración entre cámara y marcador (mm)
+          <input id="spatialDistance" type="number" min="250" max="1200" value="500" />
+        </label>
+        <button id="spatialCalibrate" type="button" class="sec-btn" disabled>Calibrar cámara frontal al marcador</button>
+        <p id="spatialStatus" class="status-line" role="status">Disponible al conectar AuraVR en modo SteamVR.</p>
+        <details>
+          <summary>Montaje de la cámara en el visor</summary>
+          <label>Desde la cámara hasta el centro entre los ojos, derecha X (cm)
+            <input id="spatialX" type="number" min="-25" max="25" step="0.1" />
+          </label>
+          <label>Arriba Y (cm)<input id="spatialY" type="number" min="-25" max="25" step="0.1" /></label>
+          <label>Hacia tu cara Z (cm)<input id="spatialZ" type="number" min="-25" max="25" step="0.1" /></label>
+          <label>Giro horizontal (°)<input id="spatialYaw" type="number" min="-180" max="180" value="0" /></label>
+          <label>Giro vertical (°)<input id="spatialPitch" type="number" min="-180" max="180" value="0" /></label>
+          <label>Inclinación (°)<input id="spatialRoll" type="number" min="-180" max="180" value="0" /></label>
+        </details>
+      </details>
+
+      <details class="viewer-settings">
         <summary>Mandos por cámara</summary>
         <button id="btnHandControls" class="sec-btn" type="button" aria-pressed="false" disabled>Activar cámara trasera</button>
-        <label for="handLens">Lente para el seguimiento de manos</label>
+        <label for="handLens">Lente para el seguimiento por cámara</label>
         <select id="handLens">
           <option value="auto">Trasera automática (gran angular si está disponible)</option>
           <option value="standard">Solo trasera normal</option>
@@ -89,7 +114,7 @@
     </div>
   </div>
 
-  <script src="/hand-camera.js?v=8"></script>
-  <script src="/app.js?v=13"></script>
+  <script src="/hand-camera.js?v=13"></script>
+  <script src="/app.js?v=16"></script>
 </body>
 </html>

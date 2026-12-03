@@ -35,6 +35,8 @@ static void PatchVTableSlot(void* obj, void** customTable, size_t slotCount, siz
 }
 
 // Forward declarations for MSVC ABI sret shims
+#include "hand_controller.h"
+
 class AuraHmdDriver;
 static vr::DriverPose_t* MSVC_GetPose(void* thisPtr, vr::DriverPose_t* outPose);
 static vr::DistortionCoordinates_t* MSVC_ComputeDistortion(void* thisPtr, vr::DistortionCoordinates_t* outDist, vr::EVREye eEye, float fU, float fV);
@@ -655,12 +657,21 @@ public:
             m_hmd = nullptr;
             return vr::VRInitError_Driver_HmdUnknown;
         }
+        QueryPerformanceFrequency(&m_handClock);
+        m_handsMap = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(AuraVRHandsShm), AURAVR_SHM_HANDS);
+        if (m_handsMap)
+            m_handsShm = static_cast<const AuraVRHandsShm*>(MapViewOfFile(m_handsMap, FILE_MAP_READ, 0, 0, sizeof(AuraVRHandsShm)));
         return vr::VRInitError_None;
     }
 
     void Cleanup() override {
         delete m_hmd;
         m_hmd = nullptr;
+        if (m_handsShm) { UnmapViewOfFile(m_handsShm); m_handsShm = nullptr; }
+        if (m_handsMap) { CloseHandle(m_handsMap); m_handsMap = nullptr; }
+        m_latestHands = {};
+        m_handArrivalQpc = 0;
+        for (auto& added : m_handAdded) added = false;
         VR_CLEANUP_SERVER_DRIVER_CONTEXT();
     }
 
@@ -668,13 +679,51 @@ public:
         return vr::k_InterfaceVersions;
     }
 
-    void RunFrame() override {}
+    void RunFrame() override {
+        if (!m_handsShm || m_handClock.QuadPart == 0) return;
+        bool received = false;
+        const uint64_t seq = m_handsShm->sequence;
+        if (seq && !(seq & 1) && seq != m_latestHands.sequence) {
+            MemoryBarrier();
+            const AuraVRHandsShm sample{seq, m_handsShm->timestampQpc, m_handsShm->enabled,
+                {m_handsShm->hands[0], m_handsShm->hands[1]}};
+            MemoryBarrier();
+            if (m_handsShm->sequence == seq) {
+                m_latestHands = sample;
+                received = true;
+            }
+        }
+        LARGE_INTEGER now{};
+        QueryPerformanceCounter(&now);
+        if (received) m_handArrivalQpc = now.QuadPart;
+        const double age = (now.QuadPart - static_cast<LONGLONG>(m_latestHands.timestampQpc)) /
+            static_cast<double>(m_handClock.QuadPart);
+        const double silence = (now.QuadPart - m_handArrivalQpc) / static_cast<double>(m_handClock.QuadPart);
+        // Use receipt time for link health, capture time for pose prediction.
+        const bool connected = m_latestHands.enabled && silence < 5.0;
+        const bool fresh = age >= 0 && age < 0.50 && silence < 0.18;
+        for (size_t i = 0; i < 2; ++i) {
+            if (connected && !m_handAdded[i]) {
+                m_handAdded[i] = vr::VRServerDriverHost()->TrackedDeviceAdded(
+                    i == 0 ? "AURAVR-HAND-L" : "AURAVR-HAND-R", vr::TrackedDeviceClass_Controller, &m_hands[i]);
+            }
+            if (m_handAdded[i]) m_hands[i].Publish(m_latestHands.hands[i], connected, fresh, age, silence,
+                m_latestHands.timestampQpc / static_cast<double>(m_handClock.QuadPart));
+        }
+    }
     bool ShouldBlockStandbyMode() override { return false; }
     void EnterStandby() override {}
     void LeaveStandby() override {}
 
 private:
     AuraHmdDriver* m_hmd = nullptr;
+    AuraHandController m_hands[2]{AuraHandController(true), AuraHandController(false)};
+    bool m_handAdded[2]{};
+    HANDLE m_handsMap = nullptr;
+    const AuraVRHandsShm* m_handsShm = nullptr;
+    AuraVRHandsShm m_latestHands{};
+    LARGE_INTEGER m_handClock{};
+    LONGLONG m_handArrivalQpc = 0;
 };
 
 static AuraServerProvider g_serverProvider;

@@ -272,9 +272,9 @@
                                 </Grid.RowDefinitions>
 
                                 <TextBlock Grid.Row="0" Grid.Column="0" Text="Bitrate H.264 (Mbps):" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}"/>
-                                <Slider Grid.Row="0" Grid.Column="1" x:Name="SldBitrate" Minimum="10" Maximum="120" TickFrequency="5" IsSnapToTickEnabled="True"
-                                        Value="45" ValueChanged="SldVideo_ValueChanged" VerticalAlignment="Center"/>
-                                <TextBlock Grid.Row="0" Grid.Column="2" x:Name="LblBitrateVal" Text="45 Mbps" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                <Slider Grid.Row="0" Grid.Column="1" x:Name="SldBitrate" Minimum="10" Maximum="250" TickFrequency="5" IsSnapToTickEnabled="True"
+                                        Value="80" ValueChanged="SldVideo_ValueChanged" VerticalAlignment="Center"/>
+                                <TextBlock Grid.Row="0" Grid.Column="2" x:Name="LblBitrateVal" Text="80 Mbps" HorizontalAlignment="Right" VerticalAlignment="Center"/>
 
                                 <TextBlock Grid.Row="1" Grid.Column="0" Text="Calidad JPEG (%):" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}" Margin="0,8,0,0"/>
                                 <Slider Grid.Row="1" Grid.Column="1" x:Name="SldJpegQuality" Minimum="45" Maximum="98" TickFrequency="1" IsSnapToTickEnabled="True"
@@ -395,6 +395,8 @@
                                 <TextBlock Text="Integración Nativa con SteamVR (Driver IVRVirtualDisplay)" FontSize="14" FontWeight="Bold" Margin="0,0,0,6"/>
                                 <TextBlock x:Name="LblSteamVrStatus" Text="Detectando SteamVR..." FontSize="12" Foreground="#93C5FD" Margin="0,0,0,10" TextWrapping="Wrap"/>
                                 <TextBlock x:Name="LblSteamVrFrames" Foreground="{StaticResource TextMuted}" Margin="0,0,0,10" TextWrapping="Wrap"/>
+                                <CheckBox x:Name="ChkCameraControllers" Content="Permitir mandos por cámara"
+                                          Checked="AnyVideoSettingChanged" Unchecked="AnyVideoSettingChanged" Margin="0,0,0,10"/>
 
                                 <WrapPanel Margin="0,0,0,10">
                                     <Button Content="Activar controlador AuraVR" Background="#6366F1" BorderThickness="0"

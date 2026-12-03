@@ -20,6 +20,7 @@
 #include <mutex>
 
 #include "auravr_ipc.h"
+#include "auravr_hands.h"
 #include "frame_timer.h"
 
 extern "C" {
@@ -163,7 +164,7 @@ public:
         targetW = std::clamp(targetW & ~3, 640, 3840);
         targetH = std::clamp(targetH & ~1, 480, 2160);
         fps = std::clamp(fps, 15, AURAVR_MAX_FPS);
-        bitrateBps = std::clamp(bitrateBps, 2000000, 150000000);
+        bitrateBps = std::clamp(bitrateBps, 2000000, 250000000);
         jpegQuality = std::clamp(jpegQuality, 30, 98);
 
         bool needRebuild = (m_sourceMode != sourceMode || m_monitorIndex != monitorIndex ||
@@ -228,6 +229,11 @@ public:
 
     void ForceKeyFrame() {
         m_forceKeyFrame.store(true);
+    }
+
+    void UpdateHands(uint32_t enabled, const AuraVRHandState& left, const AuraVRHandState& right, uint32_t ageMs = 0) {
+        std::lock_guard<std::mutex> lock(m_ipcMutex);
+        WriteHands(enabled, left, right, ageMs);
     }
 
     void WaitFrameInterval(LONGLONG ticks) {
@@ -307,6 +313,24 @@ public:
     }
 
 private:
+    void WriteHands(uint32_t enabled, const AuraVRHandState& left, const AuraVRHandState& right, uint32_t ageMs = 0) {
+        if (!m_handsShm) return;
+        const uint64_t writing = m_handsShm->sequence | 1;
+        m_handsShm->sequence = writing;
+        MemoryBarrier();
+        LARGE_INTEGER now{};
+        LARGE_INTEGER frequency{};
+        QueryPerformanceCounter(&now);
+        QueryPerformanceFrequency(&frequency);
+        const auto cameraDelay = static_cast<LONGLONG>(std::min(ageMs, 250u)) * frequency.QuadPart / 1000;
+        m_handsShm->timestampQpc = static_cast<uint64_t>(now.QuadPart - cameraDelay);
+        m_handsShm->enabled = enabled;
+        m_handsShm->hands[0] = left;
+        m_handsShm->hands[1] = right;
+        MemoryBarrier();
+        m_handsShm->sequence = writing + 1;
+    }
+
     void OpenIpc() {
         std::lock_guard<std::mutex> lock(m_ipcMutex);
         m_hCtrlMap = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(AuraVRControlShm), AURAVR_SHM_CONTROL);
@@ -333,10 +357,18 @@ private:
             m_frameShm = static_cast<AuraVRFrameShmHeader*>(MapViewOfFile(m_hFrameMap, FILE_MAP_ALL_ACCESS, 0, 0, frameMapSize));
         }
         m_hFrameEvent = CreateEventW(nullptr, FALSE, FALSE, AURAVR_EVT_FRAME);
+        m_hHandsMap = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(AuraVRHandsShm), AURAVR_SHM_HANDS);
+        if (m_hHandsMap) {
+            m_handsShm = static_cast<AuraVRHandsShm*>(MapViewOfFile(m_hHandsMap, FILE_MAP_WRITE, 0, 0, sizeof(AuraVRHandsShm)));
+            WriteHands(0, {}, {});
+        }
     }
 
     void CloseIpc() {
         std::lock_guard<std::mutex> lock(m_ipcMutex);
+        WriteHands(0, {}, {});
+        if (m_handsShm) { UnmapViewOfFile(m_handsShm); m_handsShm = nullptr; }
+        if (m_hHandsMap) { CloseHandle(m_hHandsMap); m_hHandsMap = nullptr; }
         if (m_ctrlShm) m_ctrlShm->hmdConnected = 0;
         if (m_hFrameEvent) { CloseHandle(m_hFrameEvent); m_hFrameEvent = nullptr; }
         if (m_frameShm) { UnmapViewOfFile(m_frameShm); m_frameShm = nullptr; }
@@ -948,13 +980,19 @@ private:
                     MFCreateMediaType(&outType);
                     outType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
                     outType->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_H264);
+                    outType->SetUINT32(MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709);
+                    outType->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235);
                     outType->SetUINT32(MF_MT_AVG_BITRATE, static_cast<UINT32>(m_bitrateBps));
                     outType->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
                     MFSetAttributeSize(outType, MF_MT_FRAME_SIZE, static_cast<UINT32>(m_targetW), static_cast<UINT32>(m_targetH));
                     MFSetAttributeRatio(outType, MF_MT_FRAME_RATE, static_cast<UINT32>(m_fps), 1);
                     MFSetAttributeRatio(outType, MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
-                    outType->SetUINT32(MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_Main);
+                    outType->SetUINT32(MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High);
                     HRESULT hrOut = mft->SetOutputType(0, outType, 0);
+                    if (FAILED(hrOut)) {
+                        outType->SetUINT32(MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_Main);
+                        hrOut = mft->SetOutputType(0, outType, 0);
+                    }
                     outType->Release();
                     if (FAILED(hrOut)) return false;
 
@@ -962,6 +1000,8 @@ private:
                     MFCreateMediaType(&inType);
                     inType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
                     inType->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_NV12);
+                    inType->SetUINT32(MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709);
+                    inType->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235);
                     inType->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
                     MFSetAttributeSize(inType, MF_MT_FRAME_SIZE, static_cast<UINT32>(m_targetW), static_cast<UINT32>(m_targetH));
                     MFSetAttributeRatio(inType, MF_MT_FRAME_RATE, static_cast<UINT32>(m_fps), 1);
@@ -1399,7 +1439,7 @@ private:
     int m_targetH = 1440;
     int m_fps = 60;
     FrameTimer m_frameTimer;
-    int m_bitrateBps = 45000000;
+    int m_bitrateBps = 80000000;
     int m_sbsMode = SBS_PASSTHROUGH;
     int m_useH264 = 1;
     int m_jpegQuality = 85;
@@ -1409,6 +1449,8 @@ private:
     HANDLE m_hFrameMap = nullptr;
     AuraVRFrameShmHeader* m_frameShm = nullptr;
     HANDLE m_hFrameEvent = nullptr;
+    HANDLE m_hHandsMap = nullptr;
+    AuraVRHandsShm* m_handsShm = nullptr;
 
     ID3D11Device* m_device = nullptr;
     ID3D11Device1* m_device1 = nullptr;
@@ -1498,6 +1540,14 @@ __declspec(dllexport) void AuraVR_UpdatePose(double qx, double qy, double qz, do
 
 __declspec(dllexport) void AuraVR_ForceKeyFrame() {
     g_engine.ForceKeyFrame();
+}
+
+__declspec(dllexport) void AuraVR_UpdateHands(uint32_t enabled, const AuraVRHandState* left, const AuraVRHandState* right) {
+    if (left && right) g_engine.UpdateHands(enabled, *left, *right);
+}
+
+__declspec(dllexport) void AuraVR_UpdateHandsAt(uint32_t enabled, const AuraVRHandState* left, const AuraVRHandState* right, uint32_t ageMs) {
+    if (left && right) g_engine.UpdateHands(enabled, *left, *right, ageMs);
 }
 
 __declspec(dllexport) void AuraVR_WaitFrameInterval(LONGLONG ticks) {

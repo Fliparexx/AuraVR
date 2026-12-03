@@ -37,6 +37,9 @@ public class LensProfile
     public float IpdMm { get; set; }
     public float VerticalOffset { get; set; }
     public float ChromaticAberration { get; set; }
+    public float ScreenToLensMm { get; set; }
+    public float TrayToLensMm { get; set; }
+    public float FieldOfViewDegrees { get; set; }
     public override string ToString() => Name;
 }
 
@@ -44,6 +47,7 @@ public class AppConfig
 {
     public const int MinTargetFps = 15;
     public const int MaxTargetFps = 165;
+    public const int MaxBitrateMbps = 250;
 
     public static readonly List<ResolutionPreset> ResolutionPresets = new()
     {
@@ -63,7 +67,10 @@ public class AppConfig
         new LensProfile { Name = "VR Shinecon", K1 = 0.28f, K2 = 0.10f, Scale = 1.02f, IpdMm = 63.5f, VerticalOffset = 0.0f, ChromaticAberration = 0.010f },
         new LensProfile { Name = "Homido V2", K1 = 0.30f, K2 = 0.12f, Scale = 1.04f, IpdMm = 63.0f, VerticalOffset = 0.0f, ChromaticAberration = 0.010f },
         new LensProfile { Name = "Pantalla Plana (Sin Distorsión)", K1 = 0.00f, K2 = 0.00f, Scale = 1.00f, IpdMm = 63.0f, VerticalOffset = 0.0f, ChromaticAberration = 0.000f },
-        new LensProfile { Name = "Personalizado", K1 = 0.26f, K2 = 0.10f, Scale = 1.02f, IpdMm = 63.0f, VerticalOffset = 0.0f, ChromaticAberration = 0.010f }
+        new LensProfile { Name = "Personalizado", K1 = 0.26f, K2 = 0.10f, Scale = 1.02f, IpdMm = 63.0f, VerticalOffset = 0.0f, ChromaticAberration = 0.010f },
+        // Shinecon's G06 Cardboard QR (wwgc.page.link/FNC5V), bottom alignment, 50 degrees per side.
+        new LensProfile { Name = "Shinecon SC-G06", K1 = 0.396f, K2 = -0.029f, Scale = 1, IpdMm = 62,
+            ScreenToLensMm = 40, TrayToLensMm = 30.8f, FieldOfViewDegrees = 100 }
     };
 
     public CaptureSourceMode SourceMode { get; set; } = CaptureSourceMode.SteamVR;
@@ -75,9 +82,10 @@ public class AppConfig
     public int TargetHeight { get; set; } = 1440;
     public int TargetFps { get; set; } = 60;
     public bool UseH264 { get; set; } = true;
-    public int BitrateMbps { get; set; } = 45;
+    public int BitrateMbps { get; set; } = 80;
     public int JpegQuality { get; set; } = 85;
     public int ViewerSharpness { get; set; } = 30;
+    public bool AllowCameraControllers { get; set; }
     public bool StreamAudio { get; set; } = true;
 
     public int LensProfileIndex { get; set; } = 0;

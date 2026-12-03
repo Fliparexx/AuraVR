@@ -120,6 +120,7 @@ public partial class MainWindow : Window
         SldJpegQuality.Value = _config.JpegQuality;
         SldSharpness.Value = _config.ViewerSharpness;
         ChkStreamAudio.IsChecked = _config.StreamAudio;
+        ChkCameraControllers.IsChecked = _config.AllowCameraControllers;
 
         CmbLensProfile.SelectedIndex = Math.Clamp(_config.LensProfileIndex, 0, AppConfig.LensProfiles.Count - 1);
         SldK1.Value = _config.LensK1;
@@ -324,6 +325,7 @@ public partial class MainWindow : Window
         _config.BitrateMbps = (int)SldBitrate.Value;
         _config.JpegQuality = (int)SldJpegQuality.Value;
         _config.StreamAudio = ChkStreamAudio.IsChecked == true;
+        _config.AllowCameraControllers = ChkCameraControllers.IsChecked == true;
 
         _config.LensProfileIndex = Math.Max(0, CmbLensProfile.SelectedIndex);
         _config.LensK1 = (float)SldK1.Value;
@@ -415,6 +417,7 @@ public partial class MainWindow : Window
             SldIpd.Value = p.IpdMm;
             SldVOffset.Value = p.VerticalOffset;
             SldChroma.Value = p.ChromaticAberration;
+            if (p.FieldOfViewDegrees > 0) SldSteamFov.Value = p.FieldOfViewDegrees;
             _loadingUi = false;
         }
         UpdateSliderLabels();

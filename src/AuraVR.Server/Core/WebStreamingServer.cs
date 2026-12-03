@@ -14,6 +14,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging;
 
@@ -44,6 +45,7 @@ public class WebStreamingServer : IDisposable
 {
     private readonly AppConfig _config;
     private readonly HeadTrackingProcessor _headTracker = new();
+    private readonly CameraHandTracking _cameraHands = new();
     private readonly MouseLookService _mouseLook = new();
     private readonly AudioStreamer _audioStreamer = new();
     private readonly ConcurrentDictionary<Guid, ClientSession> _clients = new();
@@ -159,8 +161,14 @@ public class WebStreamingServer : IDisposable
     public void NotifyConfigChanged()
     {
         _configDirty = true;
+        if (!CameraControllersAllowed)
+        {
+            lock (_trackingLock) _cameraHands.Reset();
+        }
         NotifyViewerSettingsChanged();
     }
+
+    private bool CameraControllersAllowed => _config.AllowCameraControllers && _config.SourceMode == CaptureSourceMode.SteamVR;
 
     public void NotifyViewerSettingsChanged()
     {
@@ -173,6 +181,7 @@ public class WebStreamingServer : IDisposable
         lock (_trackingLock)
         {
             _headTracker.Recenter();
+            _cameraHands.Reset();
             _mouseLook.Reset();
         }
         Log("Vista recentrada.");
@@ -235,7 +244,11 @@ public class WebStreamingServer : IDisposable
         var wwwroot = ResolveWwwRoot();
         var fileProvider = new PhysicalFileProvider(wwwroot);
         _app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = fileProvider });
-        _app.UseStaticFiles(new StaticFileOptions { FileProvider = fileProvider });
+        var fileTypes = new FileExtensionContentTypeProvider();
+        fileTypes.Mappings[".task"] = "application/octet-stream";
+        fileTypes.Mappings[".mjs"] = "text/javascript";
+        fileTypes.Mappings[".wasm"] = "application/wasm";
+        _app.UseStaticFiles(new StaticFileOptions { FileProvider = fileProvider, ContentTypeProvider = fileTypes });
 
         _app.MapGet("/cert/auravr.cer", async ctx =>
         {
@@ -318,6 +331,7 @@ public class WebStreamingServer : IDisposable
         {
             _trackingClient = null;
             _headTracker.Reset();
+            _cameraHands.Reset();
             _mouseLook.Reset();
             _lastYaw = _lastPitch = _lastRoll = 0;
         }
@@ -339,7 +353,7 @@ public class WebStreamingServer : IDisposable
             _config.TargetWidth,
             _config.TargetHeight,
             _config.TargetFps,
-            _config.BitrateMbps * 1_000_000,
+            Math.Clamp(_config.BitrateMbps, 10, AppConfig.MaxBitrateMbps) * 1_000_000,
             (int)_config.SbsMode,
             _useH264ForClients ? 1 : 0,
             _config.JpegQuality,
@@ -538,6 +552,7 @@ public class WebStreamingServer : IDisposable
                 {
                     _trackingClient = null;
                     _headTracker.Reset();
+                    _cameraHands.Reset();
                     _mouseLook.Reset();
                 }
             }
@@ -616,6 +631,7 @@ public class WebStreamingServer : IDisposable
                         _trackingClient ??= session.Id;
                         if (_trackingClient != session.Id) continue;
                         var pose = _headTracker.Update(input, _config.GyroSmoothing, _config.NeckModelEnabled, sensorTimeMs);
+                        if (CameraControllersAllowed) _cameraHands.AddHeadPose(pose, sensorTimeMs);
                         _lastYaw = pose.YawDeg;
                         _lastPitch = pose.PitchDeg;
                         _lastRoll = pose.RollDeg;
@@ -627,6 +643,15 @@ public class WebStreamingServer : IDisposable
 
                         if (_config.MouseLookEnabled && _config.SourceMode != CaptureSourceMode.SteamVR)
                             _mouseLook.ApplyHeadDelta(pose.DeltaYawDeg, pose.DeltaPitchDeg, _config.MouseLookSensitivity, _config.MouseLookInvertY);
+                    }
+                }
+                else if (res.MessageType == WebSocketMessageType.Binary &&
+                    res.Count is CameraHandTracking.LegacyPacketSize or CameraHandTracking.PacketSize && buf[0] == 0x11)
+                {
+                    lock (_trackingLock)
+                    {
+                        if (CameraControllersAllowed && _trackingClient == session.Id)
+                            _cameraHands.Receive(buf.AsSpan(0, res.Count));
                     }
                 }
                 else if (res.MessageType == WebSocketMessageType.Text)
@@ -699,6 +724,7 @@ public class WebStreamingServer : IDisposable
             try
             {
                 if (session.Socket.State != WebSocketState.Open) return;
+                var profile = AppConfig.LensProfiles.ElementAtOrDefault(_config.LensProfileIndex);
                 var bytes = JsonSerializer.SerializeToUtf8Bytes(new
                 {
                     type = "lens",
@@ -708,8 +734,13 @@ public class WebStreamingServer : IDisposable
                     ipdMm = _config.IpdMm,
                     vOffset = _config.VerticalOffset,
                     chroma = _config.ChromaticAberration,
+                    screenToLensMm = profile?.ScreenToLensMm ?? 0,
+                    trayToLensMm = profile?.TrayToLensMm ?? 0,
+                    lensFov = profile?.FieldOfViewDegrees ?? 0,
+                    projectionFov = _config.SteamVrFovDegrees,
                     sharpness = Math.Clamp(_config.ViewerSharpness, 0, 100),
                     timestampedPose = true,
+                    cameraControllers = CameraControllersAllowed,
                     width = _config.TargetWidth,
                     height = _config.TargetHeight,
                     fps = _config.TargetFps,

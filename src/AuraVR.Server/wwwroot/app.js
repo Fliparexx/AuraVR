@@ -10,6 +10,10 @@
   const btnHudFullscreen = document.getElementById('btnHudFullscreen');
   const btnHudSharpness = document.getElementById('btnHudSharpness');
   const btnHudMenu = document.getElementById('btnHudMenu');
+  const btnHudHands = document.getElementById('btnHudHands');
+  const btnHandControls = document.getElementById('btnHandControls');
+  const handStatus = document.getElementById('handStatus');
+  const swapHands = document.getElementById('swapHands');
   const sharpnessPanel = document.getElementById('sharpnessPanel');
   const sharpness = document.getElementById('sharpness');
   const sharpnessValue = document.getElementById('sharpnessValue');
@@ -19,12 +23,20 @@
   const trackingMode = document.getElementById('trackingMode');
   const lensCorrection = document.getElementById('lensCorrection');
   const flipView = document.getElementById('flipView');
+  const handLens = document.getElementById('handLens');
+  const lensStatus = document.getElementById('lensStatus');
+  const wideFov = document.getElementById('wideFov');
+  const wideFovLabel = document.getElementById('wideFovLabel');
+  const panelSize = document.getElementById('panelSize');
+  const panelSizeLabel = document.getElementById('panelSizeLabel');
+  const smoothGradients = document.getElementById('smoothGradients');
 
   let ws = null;
   let wakeLock = null;
   let sensorActive = false;
   let orientationSensor = null;
   let hudHideTimer = null;
+  let cameraControllersAllowed = false;
   let localSharpness = sharpness.valueAsNumber;
 
   try {
@@ -32,6 +44,14 @@
     if (['auto', 'orientation', 'off'].includes(preferences.tracking)) trackingMode.value = preferences.tracking;
     lensCorrection.checked = preferences.lensCorrection !== false;
     flipView.checked = preferences.flipView === true;
+    swapHands.checked = preferences.swapHands === true;
+    if (preferences.handLens?.startsWith('device:'))
+      handLens.add(new Option('Lente seleccionada anteriormente', preferences.handLens));
+    handLens.value = preferences.handLens;
+    if (!handLens.value) handLens.value = 'auto';
+    if (preferences.wideFov >= 60 && preferences.wideFov <= 150) wideFov.value = preferences.wideFov;
+    if (preferences.panelSize >= 4 && preferences.panelSize <= 9) panelSize.value = preferences.panelSize;
+    smoothGradients.checked = preferences.smoothGradients !== false;
     followPcSharpness.checked = preferences.followPcSharpness !== false;
     if (Number.isFinite(preferences.sharpness)) {
       sharpness.value = preferences.sharpness;
@@ -47,6 +67,11 @@
         tracking: trackingMode.value,
         lensCorrection: lensCorrection.checked,
         flipView: flipView.checked,
+        swapHands: swapHands.checked,
+        handLens: handLens.value,
+        wideFov: wideFov.valueAsNumber,
+        panelSize: panelSize.valueAsNumber,
+        smoothGradients: smoothGradients.checked,
         sharpness: localSharpness,
         followPcSharpness: followPcSharpness.checked
       }));
@@ -100,6 +125,10 @@
   uniform float u_eyeAspect;
   uniform float u_sharpness;
   uniform vec2 u_texelSize;
+  uniform float u_inputRadius;
+  uniform vec2 u_projectionTan;
+  uniform float u_maxTan;
+  uniform bool u_smoothGradients;
 
   vec3 sampleEye(vec2 uv, vec2 lower, vec2 upper) {
     return texture(u_tex, clamp(uv, lower, upper)).rgb;
@@ -121,20 +150,20 @@
     // Shift lens center slightly inward/outward based on IPD
     float ipdCenter = isRight ? (0.5 - u_ipdShift) : (0.5 + u_ipdShift);
     vec2 p = vec2((localX - ipdCenter) * 2.0 * u_eyeAspect, (localY - (0.5 + u_vOffset)) * 2.0);
-    p /= max(u_scale, 0.3);
+    p *= u_inputRadius / max(u_scale, 0.3);
 
     vec2 dG = distort(p, 1.0);
     float eyeBaseX = isRight ? 0.5 : 0.0;
     // Convert from lens coordinates to the appropriate half of the video texture.
     vec2 eyeCenter = vec2(eyeBaseX + 0.25, 0.5);
-    vec2 delta = dG * vec2(0.25 / u_eyeAspect, -0.5);
+    vec2 delta = dG * vec2(0.25, -0.5) / u_projectionTan;
     vec2 uv = eyeCenter + delta;
     vec2 lower = vec2(eyeBaseX, 0.0);
     vec2 upper = vec2(eyeBaseX + 0.5, 1.0);
     // Scale the filter radius with the lens warp and with video downsampling.
     vec2 radius = clamp(fwidth(uv) * 0.75, u_texelSize, u_texelSize * 3.0);
 
-    if (any(lessThan(uv, lower)) || any(greaterThan(uv, upper))) {
+    if (any(greaterThan(abs(dG), vec2(u_maxTan))) || any(lessThan(uv, lower)) || any(greaterThan(uv, upper))) {
       outColor = vec4(0.0, 0.0, 0.0, 1.0);
       return;
     }
@@ -164,6 +193,19 @@
       color += clamp(detail * u_sharpness, -0.10, 0.10);
     }
 
+    if (u_smoothGradients) {
+      vec2 offset = max(radius, u_texelSize) * 3.0;
+      vec3 a = sampleEye(uv + offset, sampleMin, sampleMax);
+      vec3 b = sampleEye(uv - offset, sampleMin, sampleMax);
+      vec3 c = sampleEye(uv + vec2(offset.x, -offset.y), sampleMin, sampleMax);
+      vec3 d = sampleEye(uv + vec2(-offset.x, offset.y), sampleMin, sampleMax);
+      vec3 span = max(max(max(a,b),max(c,d)),center) - min(min(min(a,b),min(c,d)),center);
+      float contrast = max(span.r, max(span.g,span.b)) * 255.0;
+      float blend = smoothstep(0.1, 1.0, contrast) * (1.0 - smoothstep(3.0, 7.0, contrast));
+      // A fixed sub-level dither rounds fractional tones without flicker between frames.
+      float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+      color += blend * ((a+b+c+d)*0.25 - center + noise / 255.0);
+    }
     outColor = vec4(clamp(color, 0.0, 1.0), 1.0);
   }`;
 
@@ -225,7 +267,8 @@
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 2, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE,
       new Uint8Array([15, 20, 35, 255, 15, 20, 35, 255]));
 
-    for (const name of ['u_k1', 'u_k2', 'u_scale', 'u_ipdShift', 'u_vOffset', 'u_chroma', 'u_eyeAspect', 'u_sharpness', 'u_texelSize']) {
+    for (const name of ['u_k1', 'u_k2', 'u_scale', 'u_ipdShift', 'u_vOffset', 'u_chroma', 'u_eyeAspect', 'u_sharpness', 'u_texelSize',
+      'u_inputRadius', 'u_projectionTan', 'u_maxTan', 'u_smoothGradients']) {
       uniforms[name] = gl.getUniformLocation(program, name);
     }
     resizeCanvas();
@@ -267,11 +310,24 @@
     }
     const eyeAspect = Math.max(0.4, (gl.drawingBufferWidth * 0.5) / Math.max(1, gl.drawingBufferHeight));
     const correction = lensCorrection.checked;
+    const physical = correction && lens.screenToLensMm > 0;
+    // The Cardboard profile uses distances on the display and tangents of optical angles.
+    const panelHeight = (panelSize.valueAsNumber || 6.67) * 25.4 / Math.hypot(2 * eyeAspect, 1);
+    const panelWidth = panelHeight * 2 * eyeAspect;
+    const tanY = physical ? Math.tan(lens.projectionFov * Math.PI / 360) : 1;
+    const tanX = physical ? tanY * (lens.width / 2) / lens.height : eyeAspect;
+    gl.uniform1f(uniforms.u_inputRadius, physical ? panelHeight / (2 * lens.screenToLensMm) : 1);
+    gl.uniform2f(uniforms.u_projectionTan, tanX, tanY);
+    gl.uniform1f(uniforms.u_maxTan, physical ? Math.tan(lens.lensFov * Math.PI / 360) : 1000);
+    gl.uniform1i(uniforms.u_smoothGradients, smoothGradients.checked ? 1 : 0);
     gl.uniform1f(uniforms.u_k1, correction ? lens.k1 : 0);
     gl.uniform1f(uniforms.u_k2, correction ? lens.k2 : 0);
     gl.uniform1f(uniforms.u_scale, correction ? lens.scale : 1);
-    gl.uniform1f(uniforms.u_ipdShift, correction ? (lens.ipdMm - 63.0) * 0.004 : 0);
-    gl.uniform1f(uniforms.u_vOffset, correction ? lens.vOffset : 0);
+    const shift = physical ? 0.5 - lens.ipdMm / panelWidth : (lens.ipdMm - 63.0) * 0.004;
+    // Cardboard assumes a 3 mm display border for bottom-aligned trays.
+    const trayOffset = physical ? (lens.trayToLensMm - 3) / panelHeight - 0.5 : 0;
+    gl.uniform1f(uniforms.u_ipdShift, correction ? shift : 0);
+    gl.uniform1f(uniforms.u_vOffset, correction ? trayOffset + lens.vOffset : 0);
     gl.uniform1f(uniforms.u_chroma, correction ? lens.chroma : 0);
     gl.uniform1f(uniforms.u_eyeAspect, eyeAspect);
     gl.uniform1f(uniforms.u_sharpness, sharpness.valueAsNumber / 100);
@@ -511,8 +567,10 @@
     return typeof window.orientation === 'number' ? window.orientation : 90;
   }
 
+  let lastOrientation = null;
   function sendSensorEnuQuat(qEnu, sampleTime) {
     if (!qEnu || !Array.from(qEnu).every(Number.isFinite)) return;
+    lastOrientation = qEnu;
     sensorReceived = true;
     if (!ws || ws.readyState !== WebSocket.OPEN || ws.bufferedAmount >= posePacket.byteLength) return;
     const angle = getScreenAngle();
@@ -599,6 +657,11 @@
     if (ws) void startSensors();
   });
   lensCorrection.addEventListener('change', saveViewerPreferences);
+  smoothGradients.addEventListener('change', saveViewerPreferences);
+  panelSize.addEventListener('change', () => {
+    if (!panelSize.value || !panelSize.validity.valid) panelSize.value = '6.67';
+    saveViewerPreferences();
+  });
   flipView.addEventListener('change', saveViewerPreferences);
   canvas.style.transform = flipView.checked ? 'rotate(180deg)' : '';
 
@@ -606,6 +669,141 @@
     if (![ev.alpha, ev.beta, ev.gamma].every(Number.isFinite)) return;
     sendSensorEnuQuat(eulerToEnuQuat(ev.alpha, ev.beta, ev.gamma), ev.timeStamp);
   }
+
+  const handPacket = new ArrayBuffer(92);
+  const handView = new DataView(handPacket);
+  handView.setUint8(0, 0x11);
+
+  function describeHand(hand, left) {
+    if (!hand) return null;
+    const buttons = [[2, 'gatillo'], [4, 'agarre'], [8, left ? 'X' : 'A'], [16, left ? 'Y' : 'B'],
+      [32, 'joystick'], [64, 'clic del joystick'], [128, 'Menú'], [256, 'Sistema'], [512, 'reposapulgar']];
+    const pressed = buttons.filter(([flag]) => hand.flags & flag).map(([, name]) => name);
+    return (left ? 'Izquierda' : 'Derecha') + ' · ' + (pressed.join(' + ') || 'visible');
+  }
+
+  let lastHandPacket = -Infinity;
+  let resumeHands = false;
+  function sendCameraHands(hands, capturedAt, heartbeat = false) {
+    const age = hands ? performance.now() - capturedAt : 0;
+    if (!ws || ws.readyState !== WebSocket.OPEN || (hands && (age > 250 || ws.bufferedAmount > 1024))) return;
+    handView.setUint8(1, hands ? 1 : 0);
+    handView.setUint16(2, Math.max(0, Math.round(age)), true);
+    handView.setFloat64(84, capturedAt, true);
+    for (let i = 0; i < 2; i++) {
+      const offset = 4 + i * 40;
+      const hand = hands?.[i];
+      handView.setUint32(offset, hand?.flags ?? 0, true);
+      if (!hand) continue;
+      const values = [...hand.position, ...hand.rotation, ...hand.stick];
+      values.forEach((value, field) => handView.setFloat32(offset + 4 + field * 4, value, true));
+    }
+    ws.send(handPacket);
+    lastHandPacket = performance.now();
+    if (hands && !heartbeat) {
+      const label = hands[0] && hands[1] ? 'Manos · 2/2' : hands[0] ? 'Manos · Izq.' : hands[1] ? 'Manos · Der.' : 'Manos · 0/2';
+      if (btnHudHands.textContent !== label) btnHudHands.textContent = label;
+      const status = hands.map((hand, index) => describeHand(hand, index === 0)).filter(Boolean).join('  /  ')
+        || 'Buscando las manos delante de la cámara…';
+      if (handStatus.textContent !== status) handStatus.textContent = status;
+    }
+  }
+
+  const handCamera = new AuraHandCamera(sendCameraHands, (state, message) => {
+    handStatus.textContent = message;
+    btnHandControls.textContent = state === 'idle' ? 'Activar cámara trasera' : 'Apagar cámara';
+    btnHudHands.textContent = state === 'loading' ? 'Cargando manos…' : 'Manos';
+    for (const button of [btnHandControls, btnHudHands])
+      button.setAttribute('aria-pressed', String(state !== 'idle'));
+  }, (devices, message) => {
+    const mode = handLens.value;
+    while (handLens.options.length > 2) handLens.remove(2);
+    devices.forEach((d, i) => handLens.add(new Option('Manual · ' + (d.label || 'Cámara ' + (i + 1)), 'device:' + d.deviceId)));
+    if (mode.startsWith('device:') && !devices.some(d => 'device:' + d.deviceId === mode))
+      handLens.add(new Option('Lente guardada (no disponible)', mode));
+    handLens.value = mode;
+    lensStatus.textContent = message;
+  });
+  handCamera.swapHands = swapHands.checked;
+  handCamera.lensMode = handLens.value;
+  handCamera.wideFov = wideFov.valueAsNumber;
+  wideFovLabel.hidden = handLens.value === 'standard';
+  handLens.addEventListener('change', () => {
+    handCamera.lensMode = handLens.value;
+    wideFovLabel.hidden = handLens.value === 'standard';
+    lensStatus.textContent = '';
+    saveViewerPreferences();
+    if (handCamera.active) {
+      handCamera.stop();
+      void handCamera.start();
+    }
+  });
+  wideFov.addEventListener('change', () => {
+    if (!wideFov.value || !wideFov.validity.valid) wideFov.value = '120';
+    handCamera.wideFov = wideFov.valueAsNumber;
+    saveViewerPreferences();
+  });
+
+  function pauseHandCamera(message) {
+    if (handCamera.active) {
+      resumeHands = true;
+      handCamera.stop(message);
+    }
+  }
+
+  function resumeHandCamera() {
+    if (resumeHands && !document.hidden && cameraControllersAllowed && trackingMode.value !== 'off') {
+      resumeHands = false;
+      void handCamera.start();
+    }
+  }
+
+  function allowCameraControllers(allowed, linkLost = false) {
+    if (!allowed && !linkLost) resumeHands = false;
+    if (cameraControllersAllowed !== allowed) {
+      if (linkLost) pauseHandCamera('Esperando la conexión con la PC…');
+      else if (!allowed) handCamera.stop('Activa Permitir mandos por cámara en AuraVR para Windows.');
+      else handStatus.textContent = 'Activa la cámara trasera para usar las manos como mandos.';
+    }
+    cameraControllersAllowed = allowed;
+    btnHandControls.disabled = !allowed;
+    btnHudHands.hidden = !allowed;
+    if (allowed) resumeHandCamera();
+  }
+
+  function toggleCameraHands() {
+    resumeHands = false;
+    if (handCamera.active) handCamera.stop();
+    else if (cameraControllersAllowed && trackingMode.value !== 'off') void handCamera.start();
+    else if (cameraControllersAllowed) {
+      handStatus.textContent = 'Activa el seguimiento de cabeza para ubicar los mandos en SteamVR.';
+      overlay.classList.remove('hidden');
+    }
+  }
+
+  btnHandControls.addEventListener('click', toggleCameraHands);
+  btnHudHands.addEventListener('click', () => {
+    if (!handCamera.active) {
+      btnHandControls.closest('details').open = true;
+      overlay.classList.remove('hidden');
+    }
+    toggleCameraHands();
+  });
+  swapHands.addEventListener('change', () => {
+    handCamera.swapHands = swapHands.checked;
+    saveViewerPreferences();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) pauseHandCamera('Seguimiento en pausa.');
+    else resumeHandCamera();
+  });
+  trackingMode.addEventListener('change', () => {
+    if (trackingMode.value === 'off') {
+      resumeHands = false;
+      lastOrientation = null;
+      if (handCamera.active) handCamera.stop();
+    }
+  });
 
   // --- WebSocket Connection ---
   function connectWebSocket() {
@@ -624,6 +822,7 @@
         type: 'caps',
         webcodecs: h264Available
       }));
+      if (sensorActive && lastOrientation) sendSensorEnuQuat(lastOrientation, performance.now());
     };
 
     ws.onmessage = (ev) => {
@@ -632,12 +831,18 @@
           const msg = JSON.parse(ev.data);
           if (msg.type === 'lens') {
             timestampedPose = msg.timestampedPose === true;
+            allowCameraControllers(msg.cameraControllers === true);
             lens.k1 = msg.k1;
             lens.k2 = msg.k2;
             lens.scale = msg.scale;
             lens.ipdMm = msg.ipdMm;
             lens.vOffset = msg.vOffset;
             lens.chroma = msg.chroma;
+            lens.screenToLensMm = msg.screenToLensMm || 0;
+            lens.trayToLensMm = msg.trayToLensMm || 0;
+            lens.projectionFov = msg.projectionFov || 100;
+            lens.lensFov = msg.lensFov || 100;
+            panelSizeLabel.hidden = !lens.screenToLensMm;
             lens.width = msg.width;
             lens.height = msg.height;
             if (Number.isFinite(msg.sharpness) && pcSharpness !== msg.sharpness) {
@@ -664,6 +869,7 @@
     ws.onclose = () => {
       resetDecoder();
       timestampedPose = false;
+      allowCameraControllers(false, true);
       if (videoPresentation !== null) cancelAnimationFrame(videoPresentation);
       videoPresentation = null;
       pendingVideo?.frame.close();
@@ -804,6 +1010,9 @@
       }
     }
     if (ws && ws.readyState === WebSocket.OPEN) {
+      if (cameraControllersAllowed && handCamera.active && now - lastHandPacket > 650 &&
+          (handCamera.session.stream || handCamera.session.recovering || handCamera.session.failures))
+        sendCameraHands([null, null], now, true);
       ws.send(JSON.stringify({ type: 'ping', t: performance.now() }));
     }
   }, 1000);

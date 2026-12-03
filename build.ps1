@@ -27,6 +27,7 @@ New-Item -ItemType Directory -Force -Path "build\native" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Falló la compilación del motor de video." }
 
 Write-Host "=== 3. Compilando AuraVR.Server (WPF + WebServer) ===" -ForegroundColor Cyan
+& .\scripts\Prepare-HandModel.ps1
 & $Dotnet build src/AuraVR.Server/AuraVR.Server.csproj -c Release
 if ($LASTEXITCODE -ne 0) { throw "Falló la compilación de AuraVR.Server." }
 

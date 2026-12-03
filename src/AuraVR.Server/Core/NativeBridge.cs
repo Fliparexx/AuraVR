@@ -114,6 +114,14 @@ public static class NativeBridge
         double avx, double avy, double avz);
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void AuraVR_UpdatePoseAt(
+        double qx, double qy, double qz, double qw,
+        double px, double py, double pz,
+        double avx, double avy, double avz,
+        double vx, double vy, double vz,
+        uint sampleAgeMicros);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
     public static extern void AuraVR_ForceKeyFrame();
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]

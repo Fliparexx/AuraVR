@@ -22,10 +22,14 @@ internal sealed class CameraHandTracking
     private const int HistoryCapacity = 48;
     private const uint Tracked = 1;
     private const uint ButtonMask = 0x3ff;
+    internal const uint OpticalPosition = 0x400;
+    internal const uint DistantRotation = 0x800;
     private readonly record struct HeadSample(double ArrivalMs, double SensorMs, Vector3 Position, Quaternion Rotation);
     private readonly Queue<HeadSample> _headHistory = new(HistoryCapacity);
     private readonly HandMotion[] _motion = [new(), new()];
     private HeadSample _latestHead;
+    private double _lastMotionTime = double.NaN;
+    private double _frameIntervalMs;
     private bool _enabled;
 
     private static double NowMs => Stopwatch.GetTimestamp() * (1000.0 / Stopwatch.Frequency);
@@ -37,6 +41,10 @@ internal sealed class CameraHandTracking
         _headHistory.Enqueue(_latestHead);
     }
 
+    // The spatial provider supplies optical-camera samples instead of the
+    // legacy head origin. Do not interpolate across the origin change.
+    public void ClearViewHistory() => _headHistory.Clear();
+
     public void Receive(ReadOnlySpan<byte> packet)
     {
         if (packet[1] == 0)
@@ -47,7 +55,7 @@ internal sealed class CameraHandTracking
         if (packet[1] != 1 || _headHistory.Count == 0) return;
 
         int ageMs = BitConverter.ToUInt16(packet[2..4]);
-        if (ageMs > 250) return;
+        if (ageMs > 320) return;
         double now = NowMs;
         double sampleTime = now - ageMs;
         double captureTime = packet.Length == PacketSize ? BitConverter.ToDouble(packet[84..92]) : double.NaN;
@@ -61,15 +69,32 @@ internal sealed class CameraHandTracking
         var left = ReadHand(packet[4..44], position, rotation);
         var right = ReadHand(packet[44..84], position, rotation);
         double motionTime = double.IsFinite(captureTime) && captureTime >= 0 ? captureTime : sampleTime;
-        _motion[0].Filter(ref left, motionTime, now);
-        _motion[1].Filter(ref right, motionTime, now);
+        FilterHands(ref left, ref right, motionTime, now);
         NativeBridge.AuraVR_UpdateHandsAt(1, in left, in right, (uint)ageMs);
         _enabled = true;
     }
 
-    public void Reset()
+    internal void FilterHands(ref NativeHandState left, ref NativeHandState right, double motionTime, double now)
     {
-        Disable();
+        // Both hands share the camera cadence. Their observations and motion state are independent.
+        double interval = motionTime - _lastMotionTime;
+        if (interval is >= 15 and <= 280)
+            _frameIntervalMs = _frameIntervalMs == 0 ? interval : _frameIntervalMs + (interval - _frameIntervalMs) * .25;
+        else if (interval > 500 || interval < 0) _frameIntervalMs = 0;
+        _lastMotionTime = motionTime;
+        _motion[0].Filter(ref left, motionTime, now, _frameIntervalMs);
+        _motion[1].Filter(ref right, motionTime, now, _frameIntervalMs);
+    }
+
+    public void Reset(bool keepConnection = false)
+    {
+        if (keepConnection && _enabled)
+        {
+            var empty = new NativeHandState();
+            NativeBridge.AuraVR_UpdateHands(1, in empty, in empty);
+            ResetMotion();
+        }
+        else Disable();
         _headHistory.Clear();
     }
 
@@ -78,8 +103,15 @@ internal sealed class CameraHandTracking
         if (!_enabled) return;
         var empty = new NativeHandState();
         NativeBridge.AuraVR_UpdateHands(0, in empty, in empty);
-        foreach (var motion in _motion) motion.Reset();
+        ResetMotion();
         _enabled = false;
+    }
+
+    private void ResetMotion()
+    {
+        foreach (var motion in _motion) motion.Reset();
+        _lastMotionTime = double.NaN;
+        _frameIntervalMs = 0;
     }
 
     private (Vector3 Position, Quaternion Rotation) PoseAt(double time, bool sensorClock)
@@ -115,11 +147,13 @@ internal sealed class CameraHandTracking
         Quaternion local = new(hand.Qx, hand.Qy, hand.Qz, hand.Qw);
         if (local.LengthSquared() is not (>= 0.5f and <= 2f)) return default;
 
+        bool distant = hand.Z < -.72f;
         Vector3 world = headPosition + Vector3.Transform(new Vector3(hand.X, hand.Y, hand.Z), headRotation);
         Quaternion orientation = Quaternion.Normalize(headRotation * local);
         hand.X = world.X; hand.Y = world.Y; hand.Z = world.Z;
         hand.Qx = orientation.X; hand.Qy = orientation.Y; hand.Qz = orientation.Z; hand.Qw = orientation.W;
-        hand.Flags &= ButtonMask;
+        hand.Flags &= ButtonMask | OpticalPosition;
+        if (distant) hand.Flags |= DistantRotation;
         hand.StickX = float.IsFinite(hand.StickX) ? Math.Clamp(hand.StickX, -1, 1) : 0;
         hand.StickY = float.IsFinite(hand.StickY) ? Math.Clamp(hand.StickY, -1, 1) : 0;
         return hand;
@@ -134,6 +168,8 @@ internal sealed class CameraHandTracking
         private double _lastSeen = double.NegativeInfinity;
         private Quaternion? _suspectRotation;
         private Vector3? _suspectPosition;
+        private Vector3? _opticalPosition;
+        private Vector3? _coastingPosition;
 
         public void Reset()
         {
@@ -142,24 +178,44 @@ internal sealed class CameraHandTracking
             _lastSeen = double.NegativeInfinity;
             _suspectRotation = null;
             _suspectPosition = null;
+            _opticalPosition = null;
+            _coastingPosition = null;
         }
 
-        public void Filter(ref NativeHandState hand, double time, double arrival)
+        public void Filter(ref NativeHandState hand, double time, double arrival, double frameIntervalMs = 0)
         {
+            double poseHoldMs = Math.Clamp(2 * frameIntervalMs + 25, 280, 395);
             float seconds = (float)((time - _sampleTime) / 1000);
-            if ((hand.Flags & Tracked) == 0)
+            bool optical = (hand.Flags & OpticalPosition) != 0 && (hand.Flags & Tracked) != 0;
+            bool distant = (hand.Flags & DistantRotation) != 0;
+            hand.Flags &= ButtonMask;
+            if (optical || (hand.Flags & Tracked) == 0)
             {
-                // A single missed frame needn't make the controller blink.
-                // The pose can stay briefly, with every control released.
-                if (arrival - _lastSeen <= 95)
+                // Optical-only and missing observations cannot confirm a gesture.
+                // Release this hand's controls immediately while its pose can coast.
+                double gapMs = Math.Max(time - _sampleTime, arrival - _lastSeen);
+                if (gapMs <= poseHoldMs)
                 {
-                    hand.Flags = Tracked;
-                    float gap = Math.Clamp((float)((time - _sampleTime) / 1000), 0, .095f);
-                    float coast = .035f * (1 - MathF.Exp(-gap / .035f));
-                    WritePose(ref hand, _position + _velocity * coast, _rotation);
+                    float gap = Math.Max(0, (float)(gapMs / 1000));
+                    float coast = .045f * (1 - MathF.Exp(-gap / .045f));
+                    Vector3 projected = _position + _velocity * coast;
+                    if (optical && gapMs is > 0 and <= 205)
+                    {
+                        var measured = new Vector3(hand.X, hand.Y, hand.Z);
+                        // Move only when the image match agrees with the recent world-space hand.
+                        // Keep its last measured rotation and original expiry for the pose.
+                        if (Vector3.Distance(measured, projected) <= .045f + gap * 1.2f)
+                            _opticalPosition = Vector3.Lerp(projected, measured, .85f);
+                    }
+                    _coastingPosition = _opticalPosition ?? projected;
+                    _suspectPosition = null;
+                    _suspectRotation = null;
+                    hand = new NativeHandState { Flags = Tracked };
+                    WritePose(ref hand, _coastingPosition.Value, _rotation);
                 }
-                else if (arrival - _lastSeen > 200)
+                else
                 {
+                    hand = default;
                     Reset();
                 }
                 return;
@@ -167,10 +223,12 @@ internal sealed class CameraHandTracking
 
             var position = new Vector3(hand.X, hand.Y, hand.Z);
             var rotation = new Quaternion(hand.Qx, hand.Qy, hand.Qz, hand.Qw);
-            if (seconds is >= 0 and <= 0.20f && arrival - _lastSeen <= 200)
+            if (seconds >= 0 && seconds <= poseHoldMs / 1000 && arrival - _lastSeen <= poseHoldMs)
             {
                 seconds = Math.Clamp(seconds, 0.006f, 0.15f);
-                Vector3 movement = position - _position;
+                bool recovering = _coastingPosition.HasValue;
+                Vector3 origin = _coastingPosition ?? _position;
+                Vector3 movement = position - origin;
                 float distance = movement.Length();
                 float travelLimit = 0.035f + 4 * seconds;
                 if (distance > travelLimit)
@@ -178,7 +236,7 @@ internal sealed class CameraHandTracking
                     bool confirmed = false;
                     if (_suspectPosition is Vector3 last) {
                         Vector3 step = position - last;
-                        Vector3 prior = last - _position;
+                        Vector3 prior = last - origin;
                         confirmed = step.Length() <= travelLimit ||
                             (step.Length() <= 0.035f + 8 * seconds &&
                              Vector3.Dot(prior, step) > .70f * prior.Length() * step.Length());
@@ -188,23 +246,28 @@ internal sealed class CameraHandTracking
                 }
                 else _suspectPosition = null;
                 float positionAlpha = Blend(seconds, 0.006f + 0.045f / (1 + 3 * distance / seconds));
-                position = _position + movement * positionAlpha;
-                Vector3 speed = (position - _position) / seconds;
+                if (recovering && distance > 0)
+                    positionAlpha = Math.Min(positionAlpha, (.025f + 1.5f * Math.Min(seconds, .055f)) / distance);
+                position = origin + movement * positionAlpha;
+                Vector3 speed = (position - origin) / seconds;
                 float magnitude = speed.Length();
                 _velocity = magnitude < .12f ? Vector3.Zero :
                     Vector3.Lerp(_velocity, speed * Math.Min(1, 2.2f / magnitude), Blend(seconds, .025f));
 
                 float angle = Angle(_rotation, rotation);
-                float rotationAlpha = Blend(seconds, 0.007f + 0.037f / (1 + 0.7f * angle / seconds));
+                float rotationAlpha = Blend(seconds, distant ? 0.033f + 0.042f / (1 + angle / seconds) :
+                    0.007f + 0.037f / (1 + 0.7f * angle / seconds));
                 // Edge-on palms sometimes produce an isolated reversed normal.
                 // Follow a large turn only once another measurement supports it.
-                if (angle > 0.28f + 10 * seconds)
+                if (angle > 0.28f + (distant ? 6 : 10) * seconds)
                 {
                     bool confirmed = _suspectRotation.HasValue && Angle(_suspectRotation.Value, rotation) < 0.32f + 10 * seconds;
                     _suspectRotation = rotation;
                     rotationAlpha = confirmed ? Math.Min(rotationAlpha, 10 * seconds / angle) : 0;
                 }
                 else _suspectRotation = null;
+                if (recovering && angle > 0)
+                    rotationAlpha = Math.Min(rotationAlpha, .25f / angle);
                 rotation = Quaternion.Normalize(Quaternion.Slerp(_rotation, rotation, rotationAlpha));
             }
             else
@@ -214,6 +277,8 @@ internal sealed class CameraHandTracking
                 _suspectRotation = null;
             }
             _position = position;
+            _opticalPosition = null;
+            _coastingPosition = null;
             _rotation = rotation;
             _sampleTime = time;
             _lastSeen = arrival;

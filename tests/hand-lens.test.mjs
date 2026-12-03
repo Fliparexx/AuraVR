@@ -93,13 +93,16 @@ test('supports numbered manual lenses and recovers from a failed lens switch', a
 
 test('blank frames keep searching; a silent worker recovers without a click and manual stop cancels retries', async () => {
   let now = 100, id = 0;
-  const timers = new Map(), workers = [], received = [];
+  const timers = new Map(), workers = [], received = [], captures = [];
   const browser = {
     window: {isSecureContext:true}, performance: {now:()=>now},
     document: {createElement:()=>({play:async()=>{},readyState:4, videoWidth:1280, videoHeight:960, get currentTime(){return now/1000;}})},
     setTimeout(fn,ms){timers.set(++id,{at:now+ms,fn}); return id;},
     clearTimeout(key){timers.delete(key);},
-    createImageBitmap:async()=>({close(){}}),
+    createImageBitmap:async(_, options)=>{
+      captures.push(options?.resizeWidth ?? 1280);
+      return {close(){}};
+    },
     Worker:class {
       constructor(){workers.push(this);}
       postMessage(packet){this.last=packet;}
@@ -123,12 +126,20 @@ test('blank frames keep searching; a silent worker recovers without a click and 
   const first=workers[0];
   first.onmessage({data:{type:'ready'}});
   await new Promise(resolve=>setImmediate(resolve));
-  for(let i=0;i<1200;i++){
-    await advance(50);
-    first.onmessage({data:{type:'hands',hands:[null,null],capturedAt:first.last.capturedAt}});
+  let completed;
+  for(let i=0;i<2400;i++){
+    await advance(25);
+    const frame = first.last;
+    if (frame === completed || frame.type !== 'frame' || now - frame.capturedAt < 100) continue;
+    completed = frame;
+    first.onmessage({data:{type:'hands',hands:[null,null],capturedAt:frame.capturedAt}});
     await new Promise(resolve=>setImmediate(resolve));
   }
   assert.equal(workers.length,1);
+  assert.ok(received.length > 350 && received.length < 460, 'slow inference takes a break instead of saturating the worker');
+  assert.ok(captures.includes(1280), 'a missing hand triggers periodic native-resolution scans');
+  assert.ok(captures.filter(width => width < 1280).length > captures.length / 2,
+    'most frames still use the normal capture budget while searching');
   await advance(4000);
   assert.equal(workers.length,2);
   assert.ok(first.ended && opened[0].stopped);
@@ -136,8 +147,10 @@ test('blank frames keep searching; a silent worker recovers without a click and 
   second.onmessage({data:{type:'ready'}});
   await new Promise(resolve=>setImmediate(resolve));
   const hands=[{flags:1},null];
-  second.onmessage({data:{type:'hands',hands,capturedAt:now}});
+  second.onmessage({data:{type:'hands',hands,capturedAt:now,needsDetail:true}});
   assert.equal(received.at(-1),hands);
+  await advance(40);
+  assert.equal(captures.at(-1),1280, 'a small hand keeps native pixels in the next crop');
   first.onerror();
   assert.equal(camera.session.worker,second);
   second.onerror();

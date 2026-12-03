@@ -7,6 +7,9 @@ class AuraHandCamera {
     this.session = null;
     this.swapHands = false;
     this.lensMode = 'auto';
+    this.handsEnabled = true;
+    this.spatial = null;
+    this.onSpatial = () => {};
     this.wideFov = 120;
     this.onLens = onLens;
   }
@@ -20,7 +23,7 @@ class AuraHandCamera {
     const frontLabel = /front|frontal|selfie|user.facing/i;
     const open = async (deviceId) => {
       const video = { facingMode: { exact: 'environment' }, width: { ideal: 1280 },
-        aspectRatio: { ideal: 4/3 }, resizeMode: { ideal: 'none' }, frameRate: { ideal: 60, max: 60 } };
+        aspectRatio: { ideal: 4/3 }, resizeMode: { ideal: 'none' }, frameRate: { ideal: 30, max: 30 } };
       if (deviceId) video.deviceId = { exact: deviceId };
       const stream = await media.getUserMedia({ audio: false, video });
       if (this.session !== session || session.recovering) {
@@ -76,7 +79,9 @@ class AuraHandCamera {
     }
     if (this.session !== session || session.recovering) return false;
     session.wide = wide;
-    this.onLens(devices, message);
+    const settings = track.getSettings();
+    this.onLens(devices, message, JSON.stringify([settings.deviceId || track.label,
+      settings.zoom ?? 1, settings.width, settings.height]));
     return true;
   }
 
@@ -94,9 +99,11 @@ class AuraHandCamera {
     const camera = document.createElement('video');
     camera.playsInline = true;
     camera.muted = true;
-    const session = { camera, worker: null, stream: null, timer: null, reading: false, mediaTime: -1,
-      lastCapture: -Infinity, minInterval: 1000 / 30, deadline: null, failures, recovering: false,
-      maxEdge: 1280, slowFrames: 0, fastFrames: 0 };
+    const session = { camera, worker: null, stream: null, timer: null, videoCallback: null,
+      reading: false, mediaTime: -1, nextCapture: -Infinity, frameInterval: 1000 / 30,
+      deadline: null, failures, recovering: false, frameErrors: 0,
+      maxEdge: 960, processingMs: 0, lastVisibleAt: -Infinity, slowFrames: 0, fastFrames: 0,
+      visibleCount: 0, lastDetailAt: -Infinity, keepDetailUntil: -Infinity };
     this.session = session;
     this.onStatus('loading', failures ? 'Recuperando la cámara trasera…' : 'Permite el acceso a la cámara trasera.');
     try {
@@ -105,7 +112,7 @@ class AuraHandCamera {
       if (session.recovering) { session.stream?.getTracks().forEach(t => t.stop()); return; }
       const stream = session.stream;
       const rate = stream.getVideoTracks()[0]?.getSettings?.().frameRate;
-      if (rate > 0) session.minInterval = 1000 / Math.min(rate, 60);
+      if (rate > 0) session.frameInterval = 1000 / Math.min(rate, 30);
       stream.getVideoTracks()[0]?.addEventListener('ended', () => {
         this.recover(session);
       });
@@ -113,39 +120,51 @@ class AuraHandCamera {
       this.arm(session, 6000);
       await camera.play();
       if (this.session !== session || session.recovering) return;
-      this.onStatus('loading', 'Cargando el seguimiento de manos…');
+      this.onStatus('loading', this.handsEnabled ? 'Cargando el seguimiento de manos…' : 'Preparando el seguimiento por marcador…');
       this.arm(session, 25000);
-      session.worker = new Worker('/hand-camera-worker.js?v=8');
+      session.worker = new Worker('/hand-camera-worker.js?v=13');
       session.worker.onmessage = ({ data }) => {
         if (this.session !== session || session.recovering) return;
         if (data.type === 'ready') {
           clearTimeout(session.deadline);
           session.lastMediaAt = performance.now();
           this.onStatus('active', 'Coloca las manos delante de la cámara.');
-          // The hidden camera can keep playing after compositor callbacks stop.
-          // Read only new video frames and keep at most one inference in flight.
           void this.capture(session);
+        } else if (data.type === 'spatial') {
+          if (this.spatial) this.onSpatial(data.scan, data.capturedAt);
         } else if (data.type === 'hands') {
           clearTimeout(session.deadline);
           session.failures = 0;
+          session.frameErrors = 0;
           session.reading = false;
-          const delay = performance.now() - data.capturedAt;
-          session.slowFrames = delay > 200 ? session.slowFrames + 1 : 0;
-          session.fastFrames = delay < 80 ? session.fastFrames + 1 : 0;
-          if (session.slowFrames >= 3 || session.fastFrames >= 90) {
-            session.maxEdge = session.slowFrames >= 3 ? Math.max(640, session.maxEdge - 320) :
-              Math.min(1280, session.maxEdge + 320);
+          const now = performance.now();
+          const delay = now - data.capturedAt;
+          session.visibleCount = data.hands.filter(Boolean).length;
+          if (session.visibleCount) session.lastVisibleAt = now;
+          if (data.needsDetail) session.keepDetailUntil = now + 850;
+          session.processingMs += (delay - session.processingMs) * 0.18;
+          // Let video decoding and rendering use the phone between inferences.
+          const searching = !this.spatial && now - session.lastVisibleAt > 500;
+          session.nextCapture = data.capturedAt + Math.max(session.frameInterval, searching ? 56 : 0,
+            session.processingMs / 0.72, delay + 3);
+          session.slowFrames = session.processingMs > 105 ? session.slowFrames + 1 : 0;
+          session.fastFrames = !searching && session.processingMs < 42 ? session.fastFrames + 1 : 0;
+          if (session.slowFrames >= 8 || session.fastFrames >= 120) {
+            session.maxEdge = session.slowFrames >= 8 ? Math.max(640, session.maxEdge - 160) :
+              Math.min(1280, session.maxEdge + 160);
             session.slowFrames = session.fastFrames = 0;
           }
-          this.onHands(data.hands, data.capturedAt);
+          if (this.handsEnabled) this.onHands(data.hands, data.capturedAt, false, data.coastingHands);
           void this.capture(session);
+        } else if (data.type === 'skipped') {
+          this.skipFrame(session, data.message);
         } else if (data.type === 'error') {
           console.warn('AuraVR manos:', data.message);
           this.recover(session);
         }
       };
       session.worker.onerror = session.worker.onmessageerror = () => this.recover(session);
-      session.worker.postMessage({ type: 'start' });
+      session.worker.postMessage({ type: 'start', handsEnabled: this.handsEnabled });
     } catch (error) {
       if (this.session !== session || session.recovering) return;
       console.warn('AuraVR cámara:', error);
@@ -166,32 +185,72 @@ class AuraHandCamera {
     if (this.session !== session || session.recovering) return;
     session.recovering = true;
     this.release(session);
-    this.onHands([null, null], performance.now());
+    if (this.handsEnabled) this.onHands([null, null], performance.now());
+    if (this.spatial) this.onSpatial({}, performance.now());
     this.onStatus('loading', 'Recuperando el seguimiento de manos…');
     session.timer = setTimeout(() => {
       if (this.session === session) void this.openSession(session.failures + 1);
     }, Math.min(4000, 250 * 2 ** Math.min(session.failures, 4)));
   }
 
+  waitForFrame(session, delay, watchVideo = false) {
+    const wake = () => {
+      this.cancelFrameWait(session);
+      void this.capture(session);
+    };
+    session.timer = setTimeout(wake, delay);
+    // Some mobile browsers stop presenting a detached video's frames but keep its media clock running.
+    if (watchVideo && session.camera.requestVideoFrameCallback)
+      session.videoCallback = session.camera.requestVideoFrameCallback(wake);
+  }
+
+  cancelFrameWait(session) {
+    clearTimeout(session.timer);
+    if (session.videoCallback !== null) {
+      session.camera.cancelVideoFrameCallback?.(session.videoCallback);
+      session.videoCallback = null;
+    }
+  }
+
+  skipFrame(session, message) {
+    clearTimeout(session.deadline);
+    session.reading = false;
+    if (++session.frameErrors >= 4) {
+      console.warn('AuraVR cuadros de cámara:', message);
+      this.recover(session);
+    } else {
+      this.waitForFrame(session, session.frameInterval);
+    }
+  }
+
   async capture(session) {
     const { camera } = session;
     const capturedAt = performance.now();
     if (this.session !== session || session.reading || session.recovering) return;
-    const remaining = session.minInterval - (capturedAt - session.lastCapture);
-    if (remaining > 1 || camera.readyState < 2 || !camera.videoWidth || camera.currentTime === session.mediaTime) {
+    const remaining = session.nextCapture - capturedAt;
+    if (remaining > 1) {
+      this.waitForFrame(session, remaining);
+      return;
+    }
+    if (camera.readyState < 2 || !camera.videoWidth || camera.currentTime === session.mediaTime) {
       if (capturedAt - session.lastMediaAt > 3000) { this.recover(session); return; }
-      session.timer = setTimeout(() => void this.capture(session), Math.max(5, remaining));
+      this.waitForFrame(session, Math.max(33, session.frameInterval), true);
       return;
     }
     session.mediaTime = camera.currentTime;
-    session.lastCapture = capturedAt;
     session.lastMediaAt = capturedAt;
     session.reading = true;
     this.arm(session, 3500);
-    // The regional detector crops this frame before resizing to its model input.
-    const scale = Math.min(1, session.maxEdge / Math.max(camera.videoWidth, camera.videoHeight));
+    // Preserve camera pixels before the worker crops a small palm. Also probe
+    // at native resolution periodically while looking for a missing hand.
+    const detail = capturedAt < session.keepDetailUntil ||
+      (session.visibleCount < 2 && capturedAt - session.lastDetailAt >= 340);
+    if (detail) session.lastDetailAt = capturedAt;
+    const maxEdge = detail ? Math.max(session.maxEdge, 1280) : session.maxEdge;
+    const scale = Math.min(1, maxEdge / Math.max(camera.videoWidth, camera.videoHeight));
+    let image;
     try {
-      const image = scale === 1 ? await createImageBitmap(camera) : await createImageBitmap(camera, {
+      image = scale === 1 ? await createImageBitmap(camera) : await createImageBitmap(camera, {
         resizeWidth: Math.max(1, Math.round(camera.videoWidth * scale)),
         resizeHeight: Math.max(1, Math.round(camera.videoHeight * scale))
       });
@@ -200,16 +259,17 @@ class AuraHandCamera {
         return;
       }
       session.worker.postMessage({ type: 'frame', image, capturedAt, swapHands: this.swapHands,
+        handsEnabled: this.handsEnabled, spatial: this.spatial,
         diagonalFov: session.wide ? this.wideFov : undefined }, [image]);
     } catch (error) {
-      console.warn('AuraVR cuadro de cámara:', error);
-      this.recover(session);
+      image?.close();
+      if (this.session === session && !session.recovering) this.skipFrame(session, error.message);
     }
   }
 
   release(session) {
     clearTimeout(session.deadline);
-    clearTimeout(session.timer);
+    this.cancelFrameWait(session);
     session.worker?.terminate();
     session.stream?.getTracks().forEach(track => track.stop());
     session.camera.srcObject = null;

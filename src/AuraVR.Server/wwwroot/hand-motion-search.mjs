@@ -7,7 +7,7 @@ export class MovingRegions {
     this.count = 0;
   }
 
-  observe(image, time, needed) {
+  observe(image, time) {
     if (!this.ctx) return [];
     const w = 80, h = Math.min(100, Math.max(24, Math.round(w * image.height / image.width)));
     if (this.canvas.width !== w || this.canvas.height !== h) {
@@ -24,7 +24,7 @@ export class MovingRegions {
     for (let i=0; i<current.length; i++)
       current[i] = (rgba[4*i] + 2*rgba[4*i+1] + rgba[4*i+2]) >> 2;
     this.frames = [older, current, last];
-    if (++this.count < 3 || !needed) return [];
+    if (++this.count < 3) return [];
 
     const sums = this.integral, stride = w + 1;
     let changed = 0;

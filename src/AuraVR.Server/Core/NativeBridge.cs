@@ -117,6 +117,12 @@ public static class NativeBridge
     public static extern void AuraVR_ForceKeyFrame();
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void AuraVR_UpdateHands(uint enabled, in NativeHandState left, in NativeHandState right);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void AuraVR_UpdateHandsAt(uint enabled, in NativeHandState left, in NativeHandState right, uint ageMs);
+
+    [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
     public static extern void AuraVR_WaitFrameInterval(long ticks);
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]

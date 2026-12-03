@@ -21,11 +21,34 @@ La transmisión está disponible en la red local mientras el servidor está acti
 
 - **SteamVR directo.** El controlador entrega un cuadro estereoscópico del compositor. Los **3840 × 2160** abarcan ambos ojos, con **1920 × 2160** por ojo en el cuadro transmitido. Reinicia SteamVR desde AuraVR después de cambiar la resolución, los Hz, el FOV o la escala de render del visor.
 - **Juegos convencionales.** Elige monitor o ventana. Puedes duplicar la imagen para ambos ojos, simular profundidad con un desplazamiento horizontal o conservar una fuente SBS. La resolución de salida escala la imagen capturada. El modo ventana funciona mejor con juegos en modo ventana o sin bordes.
-- **Calidad.** Ajusta resolución, bitrate y el objetivo de hasta 165 FPS. AuraVR intenta H.264 por hardware y usa codificación por software o JPEG si hace falta. Los FPS sostenidos dependen del equipo, el teléfono y la conexión.
+- **Calidad.** El bitrate objetivo de H.264 admite de 10 a 250 Mbps. En **Ajustes del visor → Suavizar degradados** puedes comparar el efecto sobre cielos y zonas oscuras. El filtro también funciona en JPEG, cuya compresión se ajusta por separado con **Calidad JPEG**.
+- **Shinecon SC-G06.** En la PC, selecciona **Lentes Cardboard y Tracking → Perfil de Visor → Shinecon SC-G06**. El perfil usa el QR óptico del fabricante. En el móvil, **Ajustes del visor** permite indicar la diagonal física de la pantalla. El valor inicial de 6,67 pulgadas corresponde al POCO X6 Pro. [Perfil de Shinecon](https://www.shinecon.com/news/vr-shinecon-qr-codes-g10-g04-g05-g06-g07-serie-85032053.html)
 - **Visor.** Ajusta el perfil de lente, IPD, escala y aberración cromática desde la PC. En el móvil puedes cambiar el método de seguimiento, desactivar la corrección de lente y girar la imagen.
 - **Nitidez.** Ajusta **Nitidez del visor** en **Vídeo 2K+ y Captura** desde Windows. En el teléfono, toca la imagen y pulsa **Nitidez** para usar un ajuste local o volver a **Usar ajuste de la PC**. El panel muestra los píxeles que dibuja el visor. El perfil **2712 × 1220 (POCO X6 Pro)** ajusta la resolución de video a la pantalla de ese teléfono.
-- **Controles.** Recentrado con doble toque o `Ctrl + Alt + R`. Activa o pausa el ratón por giroscopio para juegos convencionales con `Ctrl + Alt + M`. El seguimiento del teléfono es rotacional (3DoF). Los juegos que exigen mandos VR con seguimiento requieren sus propios dispositivos compatibles.
+- **Controles.** Recentrado con doble toque o `Ctrl + Alt + R`. Activa o pausa el ratón por giroscopio para juegos convencionales con `Ctrl + Alt + M`. El seguimiento de la cabeza es rotacional (3DoF).
 - **Audio.** La opción de audio del PC transmite al teléfono la salida predeterminada de Windows. Pulsa **Entrar en modo VR** para habilitar la reproducción.
+
+## Mandos por cámara en SteamVR
+
+1. En **SteamVR y Registro** de la PC, marca **Permitir mandos por cámara** y abre SteamVR desde AuraVR.
+2. En el visor móvil conectado, toca la pantalla y pulsa **Manos**. Activa la cámara trasera y concede el permiso. Usa un enlace HTTPS de confianza o el túnel USB ADB.
+3. Deja libre la cámara del visor y mantén las manos iluminadas en su campo de visión. Si aparecen al revés, usa **Intercambiar manos** en los ajustes del móvil.
+4. Abre **Mandos por cámara** en el móvil para comprobar un gesto. Verás qué mano está visible y qué botón envía cada una al cerrar o soltar los dedos.
+5. **Trasera automática** abre primero la cámara trasera normal y usa el ultra gran angular si el navegador permite identificarlo o aplicar zoom óptico inferior a 1×. El visor muestra qué lente consiguió abrir. Puedes elegir **Solo trasera normal** o seleccionar una lente numerada manualmente. El campo diagonal inicial del gran angular es de 120° para el POCO X6 Pro. [Especificaciones del teléfono](https://www.mi.com/global/product/poco-x6-pro/specs/)
+
+| Gesto | Control en SteamVR |
+| --- | --- |
+| Juntar el pulgar y el índice | Gatillo |
+| Cerrar el medio, el anular y el meñique | Agarre |
+| Juntar el pulgar y el dedo medio | X / A |
+| Juntar el pulgar y el anular | Y / B |
+| Juntar el pulgar y el meñique y desplazar la mano | Joystick |
+| Doblar el índice mientras mantienes la pinza de pulgar y meñique | Clic del joystick |
+| Mantener una V con índice y medio de la mano izquierda durante medio segundo | Menú del juego |
+| Mantener una V con índice y medio de la mano derecha durante medio segundo | Sistema (panel de SteamVR) |
+| Apoyar el pulgar en la base del índice | Reposapulgar táctil |
+
+AuraVR estima la posición y orientación de cada mano con una sola cámara. La profundidad es aproximada y el seguimiento de la cabeza sigue siendo rotacional. El teléfono procesa las imágenes y envía a la PC solo la posición, la orientación y el estado de los botones. Si un juego no asigna los botones automáticamente, abre los ajustes de mandos de SteamVR y asigna las acciones de los mandos AuraVR.
 
 ## Compilar
 

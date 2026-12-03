@@ -1,6 +1,7 @@
 /.buildtools/
 /build/
 /dist/
+/src/AuraVR.Server/wwwroot/hand-model/
 **/bin/
 **/obj/
 **/TestResults/

@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0d1017" />
   <link rel="manifest" href="/manifest.json" />
   <title>AuraVR 2K Cardboard</title>
-  <link rel="stylesheet" href="/style.css?v=3" />
+  <link rel="stylesheet" href="/style.css?v=6" />
 </head>
 <body>
   <canvas id="vrCanvas"></canvas>
@@ -16,6 +16,7 @@
     <button id="btnHudRecenter">Recentrar</button>
     <button id="btnHudFullscreen">Pantalla</button>
     <button id="btnHudSharpness" type="button" aria-controls="sharpnessPanel" aria-expanded="false">Nitidez</button>
+    <button id="btnHudHands" type="button" aria-pressed="false" hidden>Manos</button>
     <button id="btnHudMenu">Menú</button>
   </div>
 
@@ -54,13 +55,41 @@
           <option value="off">Desactivado</option>
         </select>
         <label><input id="lensCorrection" type="checkbox" checked /> Corrección de lente</label>
+        <label id="panelSizeLabel" hidden>Diagonal de la pantalla (pulgadas)
+          <input id="panelSize" type="number" min="4" max="9" step="0.01" value="6.67" />
+        </label>
+        <label><input id="smoothGradients" type="checkbox" checked /> Suavizar degradados</label>
         <label><input id="flipView" type="checkbox" /> Girar imagen 180°</label>
+      </details>
+
+      <details class="viewer-settings">
+        <summary>Mandos por cámara</summary>
+        <button id="btnHandControls" class="sec-btn" type="button" aria-pressed="false" disabled>Activar cámara trasera</button>
+        <label for="handLens">Lente para el seguimiento de manos</label>
+        <select id="handLens">
+          <option value="auto">Trasera automática (gran angular si está disponible)</option>
+          <option value="standard">Solo trasera normal</option>
+        </select>
+        <label id="wideFovLabel" hidden>Campo diagonal del gran angular (°)
+          <input id="wideFov" type="number" min="60" max="150" step="1" value="120" />
+        </label>
+        <p id="lensStatus" class="status-line" role="status"></p>
+        <label><input id="swapHands" type="checkbox" /> Intercambiar manos izquierda y derecha</label>
+        <p id="handStatus" class="status-line" role="status">Activa Permitir mandos por cámara en AuraVR para Windows.</p>
+        <ul class="gesture-help">
+          <li>Une el pulgar con el índice para el gatillo, con el medio para X/A o con el anular para Y/B.</li>
+          <li>Cierra el medio, el anular y el meñique para agarrar.</li>
+          <li>Une pulgar y meñique y mueve la mano para usar el joystick. Mantén la pinza y dobla el índice para hacer clic.</li>
+          <li>Mantén una V con índice y medio durante medio segundo. Izquierda para Menú, derecha para el panel de SteamVR.</li>
+          <li>Apoya el pulgar sobre la base del índice para el reposapulgar táctil.</li>
+        </ul>
       </details>
 
       <p id="setupStatus" class="status-line" role="status">Listo para conectar.</p>
     </div>
   </div>
 
-  <script src="/app.js?v=6"></script>
+  <script src="/hand-camera.js?v=8"></script>
+  <script src="/app.js?v=13"></script>
 </body>
 </html>

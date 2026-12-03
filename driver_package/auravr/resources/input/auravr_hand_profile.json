@@ -1,0 +1,22 @@
+{
+  "jsonid": "input_profile",
+  "controller_type": "auravr_hand",
+  "device_class": "TrackedDeviceClass_Controller",
+  "resource_root": "auravr",
+  "driver_name": "auravr",
+  "compatibility_mode_controller_type": "oculus_touch",
+  "legacy_binding": "{auravr}/input/auravr_hand_legacy.json",
+  "input_bindingui_mode": "controller_handed",
+  "input_source": {
+    "/pose/raw": { "type": "pose" },
+    "/input/trigger": { "type": "trigger", "click": true, "touch": true, "value": true },
+    "/input/grip": { "type": "trigger", "click": true, "touch": true, "value": true },
+    "/input/joystick": { "type": "joystick", "click": true, "touch": true },
+    "/input/application_menu": { "type": "button", "side": "left", "click": true },
+    "/input/thumbrest": { "type": "button", "touch": true },
+    "/input/a": { "type": "button", "side": "right", "click": true, "touch": true },
+    "/input/b": { "type": "button", "side": "right", "click": true, "touch": true },
+    "/input/x": { "type": "button", "side": "left", "click": true, "touch": true },
+    "/input/y": { "type": "button", "side": "left", "click": true, "touch": true }
+  }
+}

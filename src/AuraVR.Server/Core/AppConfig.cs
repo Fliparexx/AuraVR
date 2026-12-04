@@ -85,6 +85,7 @@ public class AppConfig
     public int BitrateMbps { get; set; } = 80;
     public int JpegQuality { get; set; } = 85;
     public int ViewerSharpness { get; set; } = 30;
+    public bool EnableSpatialTracking { get; set; } = true;
     public bool AllowCameraControllers { get; set; }
     public bool StreamAudio { get; set; } = true;
 

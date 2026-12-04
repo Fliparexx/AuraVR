@@ -11,8 +11,6 @@ let lastSingle = -Infinity;
 let lastPair = -Infinity;
 let profileChange = null;
 let adaptiveProfile = true;
-let spatialCamera;
-let spatialFailed = false;
 let handsWereEnabled = true;
 
 function updateProfile(count, time) {
@@ -71,24 +69,9 @@ self.onmessage = async ({ data }) => {
   } else if (data.type === 'frame') {
     const { image, capturedAt, swapHands } = data;
     try {
-      if (data.spatial && !spatialFailed) {
-        try {
-          if (!spatialCamera) {
-            importScripts('./vendor/jsQR.js');
-            const { SpatialCamera } = await import('./spatial-camera.mjs');
-            spatialCamera = new SpatialCamera(self.jsQR);
-          }
-          const scan = spatialCamera.sample(image, data.spatial, capturedAt);
-          if (scan !== undefined) self.postMessage({ type: 'spatial', scan, capturedAt });
-        } catch (error) {
-          spatialFailed = true;
-          self.postMessage({ type: 'spatial', scan: { unavailable: true }, capturedAt });
-          console.warn('AuraVR 6DoF:', error);
-        }
-      }
       if (data.handsEnabled === false) {
         handsWereEnabled = false;
-        self.postMessage({ type: 'hands', hands: [null, null], capturedAt, needsDetail: !!data.spatial });
+        self.postMessage({ type: 'hands', hands: [null, null], capturedAt });
         return;
       }
       await prepareHands();
@@ -128,7 +111,7 @@ self.onmessage = async ({ data }) => {
           search.resetDetector(error);
         }
       }
-      gestures.imageSpan = data.spatial?.focalPerWidth > 0 ? 1 / data.spatial.focalPerWidth : Number.isFinite(data.diagonalFov)
+      gestures.imageSpan = data.focalPerWidth > 0 ? 1 / data.focalPerWidth : Number.isFinite(data.diagonalFov)
         ? 2 * Math.tan(data.diagonalFov * Math.PI / 360) * aspect / Math.hypot(aspect, 1)
         : undefined;
       const hands = gestures.update(result, aspect, swapHands, capturedAt);

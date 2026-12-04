@@ -7,6 +7,7 @@ using System.Linq;
 using System.Net;
 using System.Net.WebSockets;
 using System.Numerics;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -41,7 +42,7 @@ public class TelemetrySnapshot
     public string LastClientIp { get; set; } = "-";
 }
 
-public class WebStreamingServer : IDisposable
+public partial class WebStreamingServer : IDisposable
 {
     private readonly AppConfig _config;
     private readonly HeadTrackingProcessor _headTracker = new();
@@ -85,6 +86,9 @@ public class WebStreamingServer : IDisposable
         public Guid Id { get; } = Guid.NewGuid();
         public WebSocket Socket { get; }
         public string RemoteIp { get; }
+        public bool IsLocal { get; }
+        public bool UsesHttps { get; }
+        public volatile bool VioPaired;
         public volatile bool SupportsWebCodecs = true;
         private const int MaxPendingH264Frames = 3;
         private readonly Queue<byte[]> _pendingVideo = new(MaxPendingH264Frames);
@@ -93,11 +97,15 @@ public class WebStreamingServer : IDisposable
         public readonly SemaphoreSlim VideoSignal = new(0, 1);
         public readonly ConcurrentQueue<byte[]> ControlOrAudioQueue = new();
         public readonly SemaphoreSlim SendLock = new(1, 1);
+        public byte[]? PendingVioFrame;
+        public byte[]? PendingVioStatus;
 
-        public ClientSession(WebSocket socket, string remoteIp)
+        public ClientSession(WebSocket socket, string remoteIp, bool isLocal, bool usesHttps)
         {
             Socket = socket;
             RemoteIp = remoteIp;
+            IsLocal = isLocal;
+            UsesHttps = usesHttps;
         }
 
         public bool EnqueueVideo(byte[] packet)
@@ -162,14 +170,22 @@ public class WebStreamingServer : IDisposable
     public void NotifyConfigChanged()
     {
         _configDirty = true;
-        if (!CameraControllersAllowed)
+        lock (_trackingLock)
         {
-            lock (_trackingLock) _cameraHands.Reset();
+            if (!VioAvailable) DisableVio();
+            if (!CameraControllersAllowed)
+            {
+                _cameraHands.Reset();
+                _vioHandClient = null;
+                ClearVioFrames();
+            }
+            foreach (var client in _clients.Values) QueueVioStatus(client);
         }
         NotifyViewerSettingsChanged();
     }
 
     private bool CameraControllersAllowed => _config.AllowCameraControllers && _config.SourceMode == CaptureSourceMode.SteamVR;
+    private bool VioAvailable => _config.EnableSpatialTracking && _config.SourceMode == CaptureSourceMode.SteamVR;
 
     public void NotifyViewerSettingsChanged()
     {
@@ -183,6 +199,10 @@ public class WebStreamingServer : IDisposable
         {
             _headTracker.Recenter();
             _spatialHead.Reset();
+            _vioTimeline.Clear();
+            _pendingVioFrame = null;
+            _lastBrowserGyro = null;
+            if (_vioClient.HasValue) ChangeVioState("initializing");
             _cameraHands.Reset(keepConnection: CameraControllersAllowed);
             _mouseLook.Reset();
         }
@@ -228,6 +248,8 @@ public class WebStreamingServer : IDisposable
         _cts = new CancellationTokenSource();
         var ips = NetworkHelper.GetLocalNetworkOptions().Select(x => x.Ip).ToList();
         var cert = NetworkHelper.GetOrCreateTlsCertificate(ips);
+        _vioPairing = new VioPairing(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)),
+            cert.GetCertHashString(HashAlgorithmName.SHA256).ToLowerInvariant());
 
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
@@ -274,6 +296,7 @@ public class WebStreamingServer : IDisposable
         }));
 
         _app.Map("/ws", HandleWebSocketAsync);
+        _app.Map("/vio", HandleVioAsync);
 
         var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         try
@@ -304,6 +327,7 @@ public class WebStreamingServer : IDisposable
     {
         if (!_running) return;
         _running = false;
+        _vioPairing = null;
         _audioStreamer.Stop();
 
         try { _cts?.Cancel(); } catch { }
@@ -334,6 +358,11 @@ public class WebStreamingServer : IDisposable
             _trackingClient = null;
             _headTracker.Reset();
             _spatialHead.Reset();
+            _vioTimeline.Clear();
+            _pendingVioFrame = null;
+            ReleaseVioPublisher();
+            _vioState = "idle";
+            _lastBrowserGyro = null;
             _cameraHands.Reset();
             _mouseLook.Reset();
             _lastYaw = _lastPitch = _lastRoll = 0;
@@ -522,11 +551,10 @@ public class WebStreamingServer : IDisposable
         }
 
         using var ws = await context.WebSockets.AcceptWebSocketAsync();
-        var ip = context.Connection.RemoteIpAddress?.ToString() ?? "Móvil";
-        if (ip.StartsWith("::ffff:")) ip = ip[7..];
+        var ip = ClientAddress(context.Connection.RemoteIpAddress);
         _lastClientIp = ip;
 
-        var session = new ClientSession(ws, ip);
+        var session = new ClientSession(ws, ip, IsLoopback(context.Connection.RemoteIpAddress), context.Request.IsHttps);
         _clients[session.Id] = session;
         Log($"Cliente VR conectado desde {ip}");
 
@@ -536,6 +564,7 @@ public class WebStreamingServer : IDisposable
         {
             RequestKeyFrame();
             await SendLensConfigToClientAsync(session, loopCts.Token);
+            lock (_trackingLock) QueueVioStatus(session);
             var sendTask = ClientSendLoopAsync(session, loopCts.Token);
             var recvTask = ClientReceiveLoopAsync(session, loopCts.Token);
             var finished = await Task.WhenAny(sendTask, recvTask);
@@ -551,12 +580,22 @@ public class WebStreamingServer : IDisposable
             if (!session.SupportsWebCodecs) _configDirty = true;
             lock (_trackingLock)
             {
+                if (_vioHandClient == session.Id)
+                {
+                    _vioHandClient = null;
+                    _cameraHands.Reset(keepConnection: CameraControllersAllowed);
+                }
                 if (_trackingClient == session.Id)
                 {
                     _trackingClient = null;
                     _headTracker.Reset();
-                    _spatialHead.Reset();
-                    _cameraHands.Reset(keepConnection: CameraControllersAllowed);
+                    _lastBrowserGyro = null;
+                    _spatialHead.ClearGyro();
+                    if (!_vioClient.HasValue)
+                    {
+                        _spatialHead.Reset();
+                        _cameraHands.Reset(keepConnection: CameraControllersAllowed);
+                    }
                     _mouseLook.Reset();
                 }
             }
@@ -589,6 +628,21 @@ public class WebStreamingServer : IDisposable
                     try
                     {
                         await session.Socket.SendAsync(videoPkt, WebSocketMessageType.Binary, true, ct);
+                    }
+                    finally { session.SendLock.Release(); }
+                }
+
+                var vioStatus = Interlocked.Exchange(ref session.PendingVioStatus, null);
+                var vioFrame = Interlocked.Exchange(ref session.PendingVioFrame, null);
+                if (vioStatus != null || vioFrame != null)
+                {
+                    await session.SendLock.WaitAsync(ct);
+                    try
+                    {
+                        if (vioStatus != null)
+                            await session.Socket.SendAsync(vioStatus, WebSocketMessageType.Text, true, ct);
+                        if (vioFrame != null)
+                            await session.Socket.SendAsync(vioFrame, WebSocketMessageType.Binary, true, ct);
                     }
                     finally { session.SendLock.Release(); }
                 }
@@ -632,15 +686,21 @@ public class WebStreamingServer : IDisposable
                     if (input.LengthSquared() is not (>= 0.5f and <= 2f)) continue;
                     lock (_trackingLock)
                     {
+                        if (_vioClient.HasValue && _config.SourceMode == CaptureSourceMode.SteamVR && !IsVioViewer(session))
+                            continue;
                         _trackingClient ??= session.Id;
                         if (_trackingClient != session.Id) continue;
                         var pose = _headTracker.Update(input, _config.GyroSmoothing, _config.NeckModelEnabled, sensorTimeMs);
-                        _spatialHead.AddGyro(pose.Rotation, sensorTimeMs);
-                        if (_config.SourceMode != CaptureSourceMode.SteamVR || !_spatialHead.HasPosition(TrackingNowMs))
+                        double now = TrackingNowMs;
+                        _lastBrowserGyro = pose;
+                        _lastBrowserGyroMs = now;
+                        _spatialHead.AddGyro(pose.Rotation, now);
+                        if (_config.SourceMode != CaptureSourceMode.SteamVR ||
+                            !_spatialHead.HasPosition(now) && now - _lastNativeRotationMs > 120)
                         {
                             var view = _config.SourceMode == CaptureSourceMode.SteamVR
                                 ? _spatialHead.Fallback(pose) : new SpatialHeadSample(pose, pose, Vector3.Zero);
-                            if (CameraControllersAllowed) _cameraHands.AddHeadPose(view.Camera, sensorTimeMs);
+                            if (CameraControllersAllowed && !_vioClient.HasValue) _cameraHands.AddHeadPose(view.Camera, sensorTimeMs);
                             PublishHead(view, ageMicros: null);
                         }
 
@@ -648,34 +708,19 @@ public class WebStreamingServer : IDisposable
                             _mouseLook.ApplyHeadDelta(pose.DeltaYawDeg, pose.DeltaPitchDeg, _config.MouseLookSensitivity, _config.MouseLookInvertY);
                     }
                 }
-                else if (res.MessageType == WebSocketMessageType.Binary && res.Count == SpatialCameraSample.PacketSize && buf[0] == 0x12)
-                {
-                    lock (_trackingLock)
-                    {
-                        if (_config.SourceMode != CaptureSourceMode.SteamVR) continue;
-                        if (buf[1] == 0 && _trackingClient == session.Id)
-                            _spatialHead.LosePosition();
-                        if (buf[1] != 1 || !SpatialCameraSample.TryRead(buf.AsSpan(0, res.Count), out var observation)) continue;
-                        _trackingClient ??= session.Id;
-                        if (_trackingClient != session.Id) continue;
-                        var arrival = TrackingNowMs;
-                        var previouslySpatial = _spatialHead.HasPosition(arrival);
-                        if (!_spatialHead.Observe(observation, arrival, out var view)) continue;
-                        if (CameraControllersAllowed)
-                        {
-                            if (!previouslySpatial) _cameraHands.ClearViewHistory();
-                            _cameraHands.AddHeadPose(view.Camera, observation.CaptureMs);
-                        }
-                        PublishHead(view, observation.AgeMicros);
-                    }
-                }
                 else if (res.MessageType == WebSocketMessageType.Binary &&
                     res.Count is CameraHandTracking.LegacyPacketSize or CameraHandTracking.PacketSize && buf[0] == 0x11)
                 {
                     lock (_trackingLock)
                     {
-                        if (CameraControllersAllowed && _trackingClient == session.Id)
-                            _cameraHands.Receive(buf.AsSpan(0, res.Count));
+                        if (!CameraControllersAllowed) continue;
+                        var packet = buf.AsSpan(0, res.Count);
+                        if (buf[1] >= 2)
+                        {
+                            if (_vioHandClient == session.Id) ReceiveVioHands(packet);
+                        }
+                        else if (!_vioClient.HasValue && _trackingClient == session.Id)
+                            _cameraHands.Receive(packet);
                     }
                 }
                 else if (res.MessageType == WebSocketMessageType.Text)
@@ -722,13 +767,31 @@ public class WebStreamingServer : IDisposable
                 case "recenter":
                     lock (_trackingLock)
                     {
-                        if (_trackingClient == session.Id) RecenterView();
+                        if (_trackingClient == session.Id ||
+                            (!_trackingClient.HasValue && IsVioViewer(session)))
+                            RecenterView();
+                    }
+                    break;
+                case "vio-hands":
+                    lock (_trackingLock)
+                    {
+                        if (root.TryGetProperty("enabled", out var enabled))
+                            ConfigureVioHands(session, enabled.ValueKind == JsonValueKind.True);
                     }
                     break;
                 case "request_keyframe":
                     RequestKeyFrame();
                     break;
                 case "caps":
+                    if (session.UsesHttps && !session.VioPaired && root.TryGetProperty("vioKey", out var vioKey) &&
+                        vioKey.ValueKind == JsonValueKind.String && MatchesVioKey(vioKey.GetString()))
+                    {
+                        lock (_trackingLock)
+                        {
+                            session.VioPaired = true;
+                            QueueVioStatus(session);
+                        }
+                    }
                     if (root.TryGetProperty("webcodecs", out var wc))
                     {
                         bool supported = wc.GetBoolean();
@@ -785,7 +848,9 @@ public class WebStreamingServer : IDisposable
                     timestampedPose = true,
                     cameraControllers = CameraControllersAllowed,
                     cameraOpticalPosition = true,
-                    spatialMarker = _config.SourceMode == CaptureSourceMode.SteamVR,
+                    spatialVio = VioAvailable,
+                    spatialVioSupported = _config.SourceMode == CaptureSourceMode.SteamVR,
+                    spatialVioHands = VioAvailable && (session.IsLocal || session.VioPaired) && CameraControllersAllowed,
                     width = _config.TargetWidth,
                     height = _config.TargetHeight,
                     fps = _config.TargetFps,

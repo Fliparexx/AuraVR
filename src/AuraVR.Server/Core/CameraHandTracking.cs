@@ -66,11 +66,32 @@ internal sealed class CameraHandTracking
         bool useCaptureTime = double.IsFinite(captureTime) && double.IsFinite(_latestHead.SensorMs) &&
             captureTime >= _latestHead.SensorMs - 350 && captureTime <= _latestHead.SensorMs + 75;
         var (position, rotation) = PoseAt(useCaptureTime ? captureTime : sampleTime, useCaptureTime);
+        double motionTime = double.IsFinite(captureTime) && captureTime >= 0 ? captureTime : sampleTime;
+        PublishHands(packet, position, rotation, motionTime, now, (uint)ageMs);
+    }
+
+    public bool ReceiveVio(ReadOnlySpan<byte> packet, VioCaptureTimeline timeline, double now)
+    {
+        if (packet.Length != PacketSize || packet[1] != 2) return false;
+        var capture = BitConverter.ToDouble(packet[84..92]);
+        if (double.IsFinite(_lastMotionTime) && capture <= _lastMotionTime ||
+            !timeline.TryGet(capture, now, out var frame)) return false;
+
+        // Inference time in the viewer excludes Android capture, transfer and
+        // decode. The pose's server-side timestamp covers the complete pipeline.
+        uint age = (uint)Math.Max(now - frame.LocalCaptureMs, BitConverter.ToUInt16(packet[2..4]));
+        if (age > VioCaptureTimeline.MaxHandAgeMs) return false;
+        PublishHands(packet, frame.Camera.Position, frame.Camera.Rotation, capture, now, age);
+        return true;
+    }
+
+    private void PublishHands(ReadOnlySpan<byte> packet, Vector3 position, Quaternion rotation,
+        double motionTime, double now, uint ageMs)
+    {
         var left = ReadHand(packet[4..44], position, rotation);
         var right = ReadHand(packet[44..84], position, rotation);
-        double motionTime = double.IsFinite(captureTime) && captureTime >= 0 ? captureTime : sampleTime;
         FilterHands(ref left, ref right, motionTime, now);
-        NativeBridge.AuraVR_UpdateHandsAt(1, in left, in right, (uint)ageMs);
+        NativeBridge.AuraVR_UpdateHandsAt(1, in left, in right, ageMs);
         _enabled = true;
     }
 
@@ -135,7 +156,7 @@ internal sealed class CameraHandTracking
         return (_latestHead.Position, _latestHead.Rotation);
     }
 
-    private static NativeHandState ReadHand(ReadOnlySpan<byte> bytes, Vector3 headPosition, Quaternion headRotation)
+    internal static NativeHandState ReadHand(ReadOnlySpan<byte> bytes, Vector3 headPosition, Quaternion headRotation)
     {
         var hand = MemoryMarshal.Read<NativeHandState>(bytes);
         if ((hand.Flags & Tracked) == 0 ||

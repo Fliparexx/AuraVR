@@ -1,0 +1,41 @@
+plugins {
+    id 'com.android.application' version '8.3.0'
+}
+
+def mobile = file(System.getenv('AURAVR_OPENVINS_MOBILE_PATH') ?: '../../build/open-vins-mobile')
+if (!new File(mobile, 'app/src/main/cpp/open_vins/ov_msckf/src/core/VioManager.cpp').isFile()) {
+    throw new GradleException('Ejecuta android/Build.ps1 para preparar OpenVINS Mobile.')
+}
+
+android {
+    namespace 'com.auravr.vio'
+    compileSdk 34
+    ndkVersion '26.1.10909125'
+    defaultConfig {
+        applicationId 'com.auravr.vio'
+        minSdk 28
+        targetSdk 34
+        versionCode 3
+        versionName '0.3.0'
+        ndk { abiFilters 'arm64-v8a' }
+        externalNativeBuild {
+            cmake {
+                arguments "-DOPENVINS_MOBILE=${mobile.absolutePath}", '-DANDROID_STL=c++_shared'
+            }
+        }
+    }
+    externalNativeBuild {
+        cmake {
+            path 'src/main/cpp/CMakeLists.txt'
+            version '3.22.1'
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+}

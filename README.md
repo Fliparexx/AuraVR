@@ -25,7 +25,7 @@ La transmisión está disponible en la red local mientras el servidor está acti
 - **Shinecon SC-G06.** En la PC, selecciona **Lentes Cardboard y Tracking → Perfil de Visor → Shinecon SC-G06**. El perfil usa el QR óptico del fabricante. En el móvil, **Ajustes del visor** permite indicar la diagonal física de la pantalla. El valor inicial de 6,67 pulgadas corresponde al POCO X6 Pro. [Perfil de Shinecon](https://www.shinecon.com/news/vr-shinecon-qr-codes-g10-g04-g05-g06-g07-serie-85032053.html)
 - **Visor.** Ajusta el perfil de lente, IPD, escala y aberración cromática desde la PC. En el móvil puedes cambiar el método de seguimiento, desactivar la corrección de lente y girar la imagen.
 - **Nitidez.** Ajusta **Nitidez del visor** en **Vídeo 2K+ y Captura** desde Windows. En el teléfono, toca la imagen y pulsa **Nitidez** para usar un ajuste local o volver a **Usar ajuste de la PC**. El panel muestra los píxeles que dibuja el visor. El perfil **2712 × 1220 (POCO X6 Pro)** ajusta la resolución de video a la pantalla de ese teléfono.
-- **Controles.** Recentrado con doble toque o `Ctrl + Alt + R`. Activa o pausa el ratón por giroscopio para juegos convencionales con `Ctrl + Alt + M`. El giroscopio da seguimiento rotacional y, en modo SteamVR, puedes activar el seguimiento posicional con un marcador fijo.
+- **Controles.** Recentrado con doble toque o `Ctrl + Alt + R`. Activa o pausa el ratón por giroscopio para juegos convencionales con `Ctrl + Alt + M`. En modo SteamVR puedes conectar AuraVR VIO para añadir seguimiento posicional con la cámara y la IMU de Android.
 - **Audio.** La opción de audio del PC transmite al teléfono la salida predeterminada de Windows. Pulsa **Entrar en modo VR** para habilitar la reproducción.
 
 ## Mandos por cámara en SteamVR
@@ -48,11 +48,13 @@ La transmisión está disponible en la red local mientras el servidor está acti
 | Mantener una V con índice y medio de la mano derecha durante medio segundo | Sistema (panel de SteamVR) |
 | Apoyar el pulgar en la base del índice | Reposapulgar táctil |
 
-Cada mando se activa de forma independiente. Si pierdes una mano de vista, solo se liberan los botones de esa mano. El teléfono estima las poses con una sola cámara y transmite la posición, la orientación y los botones a la PC. Si activas el marcador de cabeza, las manos se sitúan usando la pose de la cámara en el mismo espacio 6DoF y su profundidad sigue siendo aproximada. Si un juego no asigna los botones automáticamente, abre los ajustes de mandos de SteamVR y asigna las acciones de los mandos AuraVR.
+Cada mando se activa de forma independiente. Si pierdes una mano de vista, solo se liberan los botones de esa mano. Con AuraVR VIO activo, los mandos pueden usar los fotogramas de la sesión de cámara de Android y la pose 6DoF correspondiente a su instante de captura. La profundidad de cada mano sigue siendo aproximada. Si un juego no asigna los botones automáticamente, abre los ajustes de mandos de SteamVR y asigna las acciones de los mandos AuraVR.
 
 ## Posición de cabeza 6DoF
 
-Abre **Posición de cabeza 6DoF** en el móvil. Imprime el marcador, mide el ancho del QR negro y calibra la cámara de frente a una distancia medida. Introduce el desplazamiento de la cámara al punto medio entre los ojos y fija el marcador. Al perderlo de vista, AuraVR conserva la última posición y sigue la orientación con el giroscopio. [Calibración, pruebas y alternativas](docs/seguimiento-6dof.md)
+El componente Android AuraVR VIO usa OpenVINS para combinar una cámara trasera, el acelerómetro y el giroscopio. En la misma red, escanea el QR de conexión y toca **Vincular AuraVR VIO por Wi‑Fi** en el visor web para usar el 6DoF y los mandos sin depuración USB. El túnel USB ADB sigue disponible. Requiere una calibración cámara–IMU válida para el teléfono y la configuración de captura. El ajuste cámara–ojos se mide en el visor y se conserva por separado. [Instalación, calibración y pruebas](docs/seguimiento-6dof.md)
+
+**Seguimiento posicional (6DoF)**, en **SteamVR y Registro** de Windows, controla el seguimiento de OpenVINS durante la sesión. En Android, **Abrir visor** muestra el juego dentro de la app con o sin 6DoF. El visor de Chrome sigue disponible.
 
 La viabilidad de una futura captura estéreo se estudia por separado. [Informe Camera2 del POCO X6 Pro](docs/estereo-poco-x6-pro.md)
 

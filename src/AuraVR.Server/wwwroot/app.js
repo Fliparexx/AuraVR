@@ -1,3 +1,5 @@
+import { readVioPairing } from './vio-pairing.mjs?v=2';
+
 (() => {
   const canvas = document.getElementById('vrCanvas');
   const overlay = document.getElementById('startOverlay');
@@ -30,26 +32,48 @@
   const panelSize = document.getElementById('panelSize');
   const panelSizeLabel = document.getElementById('panelSizeLabel');
   const smoothGradients = document.getElementById('smoothGradients');
-  const spatialEnabled = document.getElementById('spatialEnabled');
-  const spatialSize = document.getElementById('spatialSize');
-  const spatialDistance = document.getElementById('spatialDistance');
-  const spatialCalibrate = document.getElementById('spatialCalibrate');
-  const spatialStatus = document.getElementById('spatialStatus');
-  const mountFields = ['X', 'Y', 'Z', 'Yaw', 'Pitch', 'Roll'].map(axis => document.getElementById('spatial' + axis));
-  const spatialFields = [spatialSize, spatialDistance, ...mountFields];
-  let cameraCalibration = {};
-  let activeCameraId = null;
-  let calibrationDistance = 0;
-  let spatialAllowed = false;
-  let lastSpatialSent = -Infinity;
-  let lastMarkerPose = -Infinity;
-  const spatialPacket = new DataView(new ArrayBuffer(72));
-  spatialPacket.setUint8(0, 0x12);
-  try {
-    const saved = JSON.parse(localStorage.getItem('auravr-spatial') || '{}');
-    cameraCalibration = saved.lenses ?? {};
-    for (const field of spatialFields) if (saved[field.id] !== undefined) field.value = saved[field.id];
-  } catch {}
+  const vioStatus = document.getElementById('vioStatus');
+  const vioPairingControls = document.getElementById('vioPairingControls');
+  const btnPairVio = document.getElementById('btnPairVio');
+  const btnCopyVioLink = document.getElementById('btnCopyVioLink');
+  const vioLink = document.getElementById('vioLink');
+  const vioPairingHelp = document.getElementById('vioPairingHelp');
+  const handLensControls = document.getElementById('handLensControls');
+  const embeddedViewer = new URLSearchParams(location.search).get('auravrViewer') === '1';
+  document.getElementById('downloadViewerCert').hidden = embeddedViewer;
+  btnHudFullscreen.hidden = embeddedViewer;
+  let vioPairing = readVioPairing();
+  let vioAvailable = null;
+  let vioHandsAvailable = false;
+  let hasVioHandsStatus = false;
+  let vioState = 'idle';
+  let vioSubscription = false;
+  let nativeHandsRequested = false;
+
+  function updateVioPairingControls(open) {
+    vioPairingControls.hidden = embeddedViewer || !vioPairing;
+    if (open && !vioPairingControls.hidden) vioPairingControls.closest('details').open = true;
+  }
+
+  updateVioPairingControls(true);
+  btnPairVio.addEventListener('click', () => {
+    if (vioPairing) location.assign(vioPairing.androidLink);
+  });
+  btnCopyVioLink.addEventListener('click', async () => {
+    if (!vioPairing) return;
+    const link = vioPairing.viewerLink;
+    vioPairingHelp.hidden = false;
+    try {
+      await navigator.clipboard.writeText(link);
+      vioPairingHelp.textContent = 'Enlace copiado. Pégalo en AuraVR VIO.';
+    } catch {
+      vioLink.value = link;
+      vioLink.hidden = false;
+      vioLink.focus();
+      vioLink.select();
+      vioPairingHelp.textContent = 'Selecciona y copia el enlace para pegarlo en AuraVR VIO.';
+    }
+  });
 
   let ws = null;
   let wakeLock = null;
@@ -59,6 +83,15 @@
   let cameraControllersAllowed = false;
   let cameraOpticalPosition = false;
   let localSharpness = sharpness.valueAsNumber;
+
+  window.addEventListener('hashchange', () => {
+    if (!location.hash.startsWith('#vio=')) return;
+    vioPairing = readVioPairing();
+    vioLink.hidden = vioPairingHelp.hidden = true;
+    vioLink.value = '';
+    updateVioPairingControls(true);
+    if (ws?.readyState === WebSocket.OPEN) sendViewerCaps();
+  });
 
   try {
     const preferences = JSON.parse(localStorage.getItem('auravr-viewer') || '{}');
@@ -706,12 +739,13 @@
   let lastHandPacket = -Infinity;
   let resumeHands = false;
   let handLinkTimer = null;
-  function sendCameraHands(hands, capturedAt, heartbeat = false, coastingHands) {
-    const age = hands ? performance.now() - capturedAt : 0;
+  function sendCameraHands(hands, capturedAt, heartbeat = false, coastingHands, nativeReceivedAt) {
+    const native = Number.isFinite(nativeReceivedAt);
+    const age = hands ? performance.now() - (native ? nativeReceivedAt : capturedAt) : 0;
     if (!ws || ws.readyState !== WebSocket.OPEN ||
         (hands && (!cameraControllersAllowed || age > 320 || ws.bufferedAmount > 1024))) return;
-    handView.setUint8(1, hands ? 1 : 0);
-    handView.setUint16(2, Math.max(0, Math.round(age)), true);
+    handView.setUint8(1, native ? (hands ? 2 : 3) : (hands ? 1 : 0));
+    handView.setUint16(2, native ? 0 : Math.max(0, Math.round(age)), true);
     handView.setFloat64(84, capturedAt, true);
     for (let i = 0; i < 2; i++) {
       const offset = 4 + i * 40;
@@ -733,8 +767,11 @@
   }
 
   function updateHandsButtons(state = 'active', message) {
-    if (message && (handCamera.handsEnabled || !spatialEnabled.checked)) handStatus.textContent = message;
+    if (message) handStatus.textContent = message;
     const active = state !== 'idle' && handCamera.handsEnabled;
+    const allowed = cameraControllersAllowed && (!handCamera.useNative || vioHandsAvailable);
+    btnHandControls.disabled = !allowed;
+    btnHudHands.hidden = !allowed;
     btnHandControls.textContent = active ? 'Desactivar mandos por cámara' : 'Activar mandos por cámara';
     btnHudHands.textContent = active && state === 'loading' ? 'Cargando manos…' : 'Manos';
     for (const button of [btnHandControls, btnHudHands]) button.setAttribute('aria-pressed', String(active));
@@ -742,13 +779,8 @@
 
   const handCamera = new AuraHandCamera(sendCameraHands, (state, message) => {
     updateHandsButtons(state, message);
-    if (spatialEnabled.checked && state !== 'active') setSpatialStatus(message);
-    if (spatialEnabled.checked && state === 'active') {
-      setSpatialStatus('Apunta al marcador fijo.');
-      updateSpatialMode();
-    }
-    if (state === 'idle') publishSpatial(null);
-  }, (devices, message, cameraId) => {
+    syncVioHands();
+  }, (devices, message) => {
     const mode = handLens.value;
     while (handLens.options.length > 2) handLens.remove(2);
     devices.forEach((d, i) => handLens.add(new Option('Manual · ' + (d.label || 'Cámara ' + (i + 1)), 'device:' + d.deviceId)));
@@ -756,8 +788,6 @@
       handLens.add(new Option('Lente guardada (no disponible)', mode));
     handLens.value = mode;
     lensStatus.textContent = message;
-    activeCameraId = cameraId;
-    updateSpatialMode();
   });
   handCamera.handsEnabled = false;
   handCamera.swapHands = swapHands.checked;
@@ -769,7 +799,7 @@
     wideFovLabel.hidden = handLens.value === 'standard';
     lensStatus.textContent = '';
     saveViewerPreferences();
-    if (handCamera.active) {
+    if (handCamera.active && !handCamera.useNative) {
       handCamera.stop();
       void handCamera.start();
     }
@@ -780,102 +810,64 @@
     saveViewerPreferences();
   });
 
-  function setSpatialStatus(message) {
-    if (spatialStatus.textContent !== message) spatialStatus.textContent = message;
+  function syncVioHands() {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    const enabled = handCamera.useNative && handCamera.active && handCamera.handsEnabled &&
+      cameraControllersAllowed && vioHandsAvailable && !document.hidden;
+    if (vioSubscription === enabled) return;
+    ws.send(JSON.stringify({ type: 'vio-hands', enabled }));
+    vioSubscription = enabled;
   }
 
-  function saveSpatial() {
-    try {
-      localStorage.setItem('auravr-spatial', JSON.stringify({
-        lenses: cameraCalibration, ...Object.fromEntries(spatialFields.map(field => [field.id, field.value]))
-      }));
-    } catch {}
-  }
-
-  function publishSpatial(pose, capturedAt = 0) {
-    if (!ws || ws.readyState !== WebSocket.OPEN || (pose && ws.bufferedAmount > 1024)) return;
-    if (!pose) {
-      if (!Number.isFinite(lastSpatialSent)) return;
-      spatialPacket.setUint8(1, 0);
-      lastSpatialSent = -Infinity;
-    } else {
-      if (!mountFields.every(field => field.value !== '' && field.validity.valid)) {
-        setSpatialStatus('Mide e introduce X, Y y Z del montaje en tu Shinecon.');
-        return;
-      }
-      const age = performance.now() - capturedAt;
-      if (age > 330) return;
-      const [x, y, z, yaw, pitch, roll] = mountFields.map(field => field.valueAsNumber);
-      if (Math.hypot(x, y, z) > 35) {
-        setSpatialStatus('La distancia total entre cámara y ojos debe estar entre 0 y 35 cm.');
-        return;
-      }
-      const axisRotation = (axis, degrees) => {
-        const angle = degrees * Math.PI / 360;
-        return [...axis.map(value => value * Math.sin(angle)), Math.cos(angle)];
-      };
-      const mount = qMul(qMul(axisRotation([0, 1, 0], yaw), axisRotation([1, 0, 0], pitch)),
-        axisRotation([0, 0, 1], roll));
-      spatialPacket.setUint8(1, 1);
-      spatialPacket.setUint32(4, Math.max(0, Math.round(age * 1000)), true);
-      spatialPacket.setFloat64(8, capturedAt, true);
-      [...pose.position, ...pose.rotation, x / 100, y / 100, z / 100, ...mount].forEach((value, index) =>
-        spatialPacket.setFloat32(16 + index * 4, value, true));
-      lastSpatialSent = capturedAt;
+  function updateVioStatus(status) {
+    const previousNative = handCamera.useNative;
+    const previousHandsAvailable = vioHandsAvailable;
+    const messages = {
+      idle: 'Inicia OpenVINS en AuraVR para Android.',
+      initializing: 'OpenVINS está inicializando.',
+      tracking: 'Seguimiento posicional 6DoF activo.',
+      lost: 'Posición perdida · seguimiento rotacional si el giroscopio está disponible.'
+    };
+    if (!Object.hasOwn(messages, status.state)) return;
+    if (typeof status.hands === 'boolean') {
+      hasVioHandsStatus = true;
+      vioHandsAvailable = status.hands;
     }
-    ws.send(spatialPacket.buffer);
-  }
+    const restarting = previousNative && vioState !== 'initializing' && status.state === 'initializing';
+    vioState = status.state;
+    const disabledText = status.supported === false
+      ? 'Posición 6DoF disponible en modo SteamVR.' : '6DoF desactivado en AuraVR para Windows.';
+    const diagnostics = [status.enabled === false ? disabledText : messages[vioState]];
+    if (status.transport === 'wifi') diagnostics.push('Wi‑Fi');
+    if (status.transport === 'usb') diagnostics.push('USB');
+    if (Number.isFinite(status.cameraFps)) diagnostics.push(status.cameraFps.toFixed(1) + ' FPS de cámara');
+    if (Number.isFinite(status.frameAgeMs)) diagnostics.push(Math.round(status.frameAgeMs) + ' ms de antigüedad');
+    if (Number.isFinite(status.features)) diagnostics.push(Math.round(status.features) + ' puntos visuales');
+    const description = diagnostics.join(' · ');
+    if (vioStatus.textContent !== description) vioStatus.textContent = description;
 
-  function updateSpatialMode() {
-    const enabled = spatialEnabled.checked && spatialAllowed && trackingMode.value !== 'off';
-    spatialCalibrate.disabled = !enabled;
-    if (!enabled) {
-      handCamera.spatial = null;
-      calibrationDistance = 0;
-      publishSpatial(null);
-      if (handCamera.active && !handCamera.handsEnabled) handCamera.stop();
-      return;
+    const native = vioState !== 'idle';
+    const handsChanged = native && previousHandsAvailable !== vioHandsAvailable;
+    if (native === previousNative && !restarting && !handsChanged) return;
+    if (native && !previousNative && handCamera.handsEnabled) nativeHandsRequested = true;
+    const keepHands = native && nativeHandsRequested && vioHandsAvailable && cameraControllersAllowed;
+    if (handCamera.active) handCamera.stop();
+    handCamera.useNative = native;
+    handCamera.handsEnabled = keepHands;
+    resumeHands = keepHands && document.hidden;
+    handLensControls.hidden = native;
+    lensStatus.textContent = native && vioHandsAvailable ? 'Cámara compartida con AuraVR para Android.' : '';
+    if (keepHands && cameraControllersAllowed && !document.hidden) void handCamera.start();
+    else {
+      let message = 'Activa los mandos por cámara para empezar.';
+      if (!cameraControllersAllowed) message = 'Activa Permitir mandos por cámara en AuraVR para Windows.';
+      else if (native && !vioHandsAvailable) message = status.transport === 'wifi'
+        ? 'Escanea el QR de conexión de la PC en el teléfono con AuraVR VIO para usar la cámara compartida.'
+        : 'Abre el visor desde la misma conexión que AuraVR VIO para usar la cámara compartida.';
+      updateHandsButtons('idle', message);
+      syncVioHands();
     }
-    const focal = cameraCalibration[activeCameraId];
-    handCamera.spatial = { sizeMeters: spatialSize.validity.valid ? spatialSize.valueAsNumber / 1000 : 0,
-      calibrationMeters: calibrationDistance, focalPerWidth: Number.isFinite(focal) ? focal : 0 };
-    if (!calibrationDistance && !focal) setSpatialStatus('Imprime el marcador y calibra esta lente con la distancia medida.');
-    if (!handCamera.active && !document.hidden) void handCamera.start();
   }
-
-  handCamera.onSpatial = (scan, capturedAt) => {
-    if (scan.unavailable) {
-      publishSpatial(null);
-      setSpatialStatus('El navegador no puede leer el marcador · seguimiento rotacional.');
-    } else if (Number.isFinite(scan.horizontalFocal) && calibrationDistance && activeCameraId) {
-      cameraCalibration[activeCameraId] = scan.horizontalFocal;
-      calibrationDistance = 0;
-      saveSpatial();
-      updateSpatialMode();
-      setSpatialStatus('Lente calibrada. Introduce las medidas del montaje y fija el marcador en la pared.');
-    } else if (scan.pose && !calibrationDistance) {
-      lastMarkerPose = capturedAt;
-      publishSpatial(scan.pose, capturedAt);
-      if (lastSpatialSent === capturedAt) setSpatialStatus('Marcador visible · seguimiento posicional activo.');
-    } else if (!calibrationDistance && Number.isFinite(lastSpatialSent) && capturedAt - lastMarkerPose > 170) {
-      publishSpatial(null);
-      setSpatialStatus('Marcador fuera de vista · seguimiento rotacional.');
-    }
-  };
-
-  spatialEnabled.addEventListener('change', () => {
-    updateSpatialMode();
-    if (!spatialEnabled.checked) setSpatialStatus('Seguimiento por marcador desactivado.');
-  });
-  spatialCalibrate.addEventListener('click', () => {
-    if (!spatialDistance.reportValidity() || !spatialSize.reportValidity()) return;
-    calibrationDistance = spatialDistance.valueAsNumber / 1000;
-    if (!Number.isFinite(calibrationDistance)) return;
-    publishSpatial(null);
-    updateSpatialMode();
-    setSpatialStatus('Centra el marcador, mantenlo de frente y quieto a la distancia medida.');
-  });
-  for (const field of spatialFields) field.addEventListener('change', () => { saveSpatial(); updateSpatialMode(); });
 
   function pauseHandCamera(message) {
     if (handCamera.active) {
@@ -885,7 +877,8 @@
   }
 
   function resumeHandCamera() {
-    if (resumeHands && !document.hidden && (cameraControllersAllowed || handCamera.spatial) && trackingMode.value !== 'off') {
+    if (resumeHands && !document.hidden && cameraControllersAllowed && (!handCamera.useNative || vioHandsAvailable) &&
+        (handCamera.useNative || trackingMode.value !== 'off')) {
       resumeHands = false;
       void handCamera.start();
     }
@@ -904,29 +897,31 @@
       clearTimeout(handLinkTimer);
       handLinkTimer = null;
       if (!allowed) {
+        nativeHandsRequested = false;
         handCamera.handsEnabled = false;
         updateHandsButtons('idle');
-        if (!handCamera.spatial && (cameraControllersAllowed || handCamera.active))
+        if (cameraControllersAllowed || handCamera.active)
           handCamera.stop('Activa Permitir mandos por cámara en AuraVR para Windows.');
       } else if (!cameraControllersAllowed && !handCamera.active) {
         handStatus.textContent = 'Activa la cámara trasera para usar las manos como mandos.';
       }
     }
     cameraControllersAllowed = allowed;
-    btnHandControls.disabled = !allowed;
-    btnHudHands.hidden = !allowed;
+    btnHandControls.disabled = !allowed || (handCamera.useNative && !vioHandsAvailable);
+    btnHudHands.hidden = btnHandControls.disabled;
     if (allowed) resumeHandCamera();
+    syncVioHands();
   }
 
   function toggleCameraHands() {
     resumeHands = false;
     if (handCamera.handsEnabled && handCamera.active) {
+      nativeHandsRequested = false;
       handCamera.handsEnabled = false;
-      sendCameraHands(null, 0);
-      updateHandsButtons('idle', 'Mandos por cámara desactivados.');
-      if (!handCamera.spatial) handCamera.stop();
+      handCamera.stop('Mandos por cámara desactivados.');
     }
-    else if (cameraControllersAllowed && trackingMode.value !== 'off') {
+    else if (cameraControllersAllowed && (handCamera.useNative ? vioHandsAvailable : trackingMode.value !== 'off')) {
+      if (handCamera.useNative) nativeHandsRequested = true;
       handCamera.handsEnabled = true;
       updateHandsButtons();
       if (!handCamera.active) void handCamera.start();
@@ -954,15 +949,18 @@
     else resumeHandCamera();
   });
   trackingMode.addEventListener('change', () => {
-    if (trackingMode.value === 'off') {
+    if (trackingMode.value === 'off' && !handCamera.useNative) {
       resumeHands = false;
       lastOrientation = null;
       if (handCamera.active) handCamera.stop();
     }
-    updateSpatialMode();
   });
 
   // --- WebSocket Connection ---
+  function sendViewerCaps() {
+    ws.send(JSON.stringify({ type: 'caps', webcodecs: h264Available, vioKey: vioPairing?.key }));
+  }
+
   function connectWebSocket() {
     if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -975,10 +973,7 @@
       lastFrameAt = 0;
       h264Available = typeof VideoDecoder !== 'undefined' && typeof EncodedVideoChunk !== 'undefined';
       setupStatus.textContent = 'Conectado. Esperando video de la PC.';
-      ws.send(JSON.stringify({
-        type: 'caps',
-        webcodecs: h264Available
-      }));
+      sendViewerCaps();
       if (sensorActive && lastOrientation) sendSensorEnuQuat(lastOrientation, performance.now());
     };
 
@@ -989,9 +984,12 @@
           if (msg.type === 'lens') {
             timestampedPose = msg.timestampedPose === true;
             cameraOpticalPosition = msg.cameraOpticalPosition === true;
-            spatialAllowed = msg.spatialMarker === true;
-            spatialEnabled.disabled = !spatialAllowed;
-            updateSpatialMode();
+            vioAvailable = msg.spatialVio === true;
+            if (!hasVioHandsStatus) vioHandsAvailable = msg.spatialVioHands === true;
+            updateVioPairingControls(false);
+            if (!vioAvailable) {
+              updateVioStatus({ state: 'idle', enabled: false, supported: msg.spatialVioSupported === true });
+            }
             allowCameraControllers(msg.cameraControllers === true);
             lens.k1 = msg.k1;
             lens.k2 = msg.k2;
@@ -1010,6 +1008,8 @@
               pcSharpness = msg.sharpness;
               if (followPcSharpness.checked) updateSharpness();
             }
+          } else if (msg.type === 'vio' && (vioAvailable || msg.enabled === true)) {
+            updateVioStatus(msg);
           } else if (msg.type === 'pong') {
             pingMs = Math.round(performance.now() - msg.t);
           }
@@ -1024,6 +1024,9 @@
         handleVideoPacket(buf);
       } else if (pktType === 3) {
         handleAudioPacket(buf);
+      } else if (pktType === 0x14 && buf.byteLength > 20 && handCamera.useNative) {
+        const frame = new DataView(buf);
+        handCamera.queueNativeFrame(new Uint8Array(buf, 20), frame.getFloat64(8, true), frame.getFloat32(16, true));
       }
     };
 
@@ -1031,7 +1034,9 @@
       resetDecoder();
       timestampedPose = false;
       cameraOpticalPosition = false;
-      lastSpatialSent = -Infinity;
+      hasVioHandsStatus = false;
+      vioSubscription = false;
+      vioStatus.textContent = 'Se perdió la conexión con AuraVR para Windows.';
       allowCameraControllers(false, true);
       if (videoPresentation !== null) cancelAnimationFrame(videoPresentation);
       videoPresentation = null;
@@ -1051,16 +1056,18 @@
   }
 
   async function requestImmersive() {
-    try {
-      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
-        await document.documentElement.requestFullscreen();
-      }
-    } catch {}
-    try {
-      if (screen.orientation && screen.orientation.lock) {
-        await screen.orientation.lock('landscape');
-      }
-    } catch {}
+    if (!embeddedViewer) {
+      try {
+        if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+          await document.documentElement.requestFullscreen();
+        }
+      } catch {}
+      try {
+        if (screen.orientation && screen.orientation.lock) {
+          await screen.orientation.lock('landscape');
+        }
+      } catch {}
+    }
     try {
       if ('wakeLock' in navigator && !wakeLock) {
         wakeLock = await navigator.wakeLock.request('screen');
@@ -1162,7 +1169,9 @@
       lastFpsTick = now;
       const connected = ws?.readyState === WebSocket.OPEN;
       const receiving = connected && lastFrameAt > 0 && now - lastFrameAt < 2500;
-      const tracking = sensorReceived || trackingMode.value === 'off' ? '' : ' · Sin giroscopio';
+      const tracking = connected && handCamera.useNative
+        ? (vioState === 'tracking' ? ' · 6DoF' : vioState === 'lost' ? ' · Posición perdida' : ' · Inicializando VIO')
+        : sensorReceived || trackingMode.value === 'off' ? '' : ' · Sin giroscopio';
       hudStats.textContent = receiving
         ? `${decodedWidth}×${decodedHeight} · ${decodedCodec} · ${currentFps} FPS · ${pingMs} ms${tracking}`
         : connected ? 'Esperando video de la PC' : 'Reconectando con la PC';
@@ -1173,7 +1182,7 @@
       }
     }
     if (ws && ws.readyState === WebSocket.OPEN) {
-      if (cameraControllersAllowed && handCamera.handsEnabled && handCamera.active && now - lastHandPacket > 650 &&
+      if (!handCamera.useNative && cameraControllersAllowed && handCamera.handsEnabled && handCamera.active && now - lastHandPacket > 650 &&
           (handCamera.session.stream || handCamera.session.recovering || handCamera.session.failures))
         sendCameraHands([null, null], now, true);
       ws.send(JSON.stringify({ type: 'ping', t: performance.now() }));

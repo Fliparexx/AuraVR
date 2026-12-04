@@ -33,6 +33,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
+import android.widget.Toast;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -66,6 +67,8 @@ public final class MainActivity extends Activity {
     private Switch hands;
     private EditText[] mountFields;
     private TextView profileSummary;
+    private TextView guideProfiles;
+    private TextView guideFeedback;
     private Button calibrationToggle;
     private LinearLayout calibration;
     private String lastStatus;
@@ -158,12 +161,13 @@ public final class MainActivity extends Activity {
         });
         hands = toggle(tracking, "Compartir cámara con los mandos", settings.getBoolean("hands", false), 8);
         hands.setId(R.id.auravr_share_hands);
+        button(tracking, getString(R.string.imu_guide_title), false, 8, this::showImuGuide);
         calibrationToggle = button(tracking, "", false, 8, () -> setCalibrationOpen(calibration.getVisibility() != View.VISIBLE));
         calibration = column();
         append(tracking, calibration, 8);
         profileSummary = label(calibration, "", 13, MUTED, false, 0);
-        button(calibration, "Importar calibración cámara–IMU", false, 8, () -> importFile(0));
-        button(calibration, "Importar calibración IMU", false, 6, () -> importFile(1));
+        button(calibration, getString(R.string.imu_import_camera), false, 8, () -> importFile(0));
+        button(calibration, getString(R.string.imu_import_sensor), false, 6, () -> importFile(1));
 
         cameraId = field(calibration, "ID de la cámara trasera calibrada", settings.getString("camera", "0"),
             InputType.TYPE_CLASS_TEXT, R.id.auravr_camera_id);
@@ -204,10 +208,54 @@ public final class MainActivity extends Activity {
     }
 
     private void updateCalibrationSummary() {
-        boolean camera = new File(getFilesDir(), PROFILE[0]).isFile();
-        boolean imu = new File(getFilesDir(), PROFILE[1]).isFile();
-        profileSummary.setText((camera ? "Cámara–IMU importada" : "Falta calibración cámara–IMU") + "\n" +
-            (imu ? "IMU importada" : "Falta calibración IMU"));
+        String summary = (hasProfile(0) ? "Cámara–IMU importada" : "Falta calibración cámara–IMU") + "\n" +
+            (hasProfile(1) ? "IMU importada" : "Falta calibración IMU");
+        profileSummary.setText(summary);
+        if (guideProfiles != null) guideProfiles.setText(summary);
+    }
+
+    private boolean hasProfile(int index) {
+        return new File(getFilesDir(), PROFILE[index]).isFile();
+    }
+
+    private void showImuGuide() {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout content = column();
+        content.setPadding(dp(24), dp(12), dp(24), dp(16));
+        scroll.addView(content);
+        label(content, getString(R.string.imu_guide_intro), 15, TEXT, false, 0);
+        guideSection(content, R.string.imu_guide_files_title, R.string.imu_guide_files);
+        guideSection(content, R.string.imu_guide_missing_title, R.string.imu_guide_missing);
+        button(content, getString(R.string.imu_guide_details), false, 8, () -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://docs.openvins.com/gs-calibration.html")));
+            } catch (android.content.ActivityNotFoundException error) {
+                Toast.makeText(this, "Abre la documentación de OpenVINS desde un navegador.", Toast.LENGTH_LONG).show();
+            }
+        });
+        guideSection(content, R.string.imu_guide_import_title, R.string.imu_guide_import);
+        guideProfiles = label(content, "", 14, ACCENT, true, 8);
+        guideProfiles.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        updateCalibrationSummary();
+        button(content, getString(R.string.imu_import_camera), false, 8, () -> importFile(0));
+        button(content, getString(R.string.imu_import_sensor), false, 6, () -> importFile(1));
+        guideFeedback = label(content, "", 14, ALERT, false, 8);
+        guideFeedback.setVisibility(View.GONE);
+        guideFeedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        guideSection(content, R.string.imu_guide_mount_title, R.string.imu_guide_mount);
+        button(content, getString(R.string.imu_guide_diagnostics), false, 8, this::reportCameras);
+        guideSection(content, R.string.imu_guide_start_title, R.string.imu_guide_start);
+        label(content, getString(R.string.imu_guide_problem), 14, MUTED, false, 12);
+        new AlertDialog.Builder(this).setTitle(R.string.imu_guide_title).setView(scroll)
+            .setPositiveButton("Volver", null).setOnDismissListener(dialog -> {
+                guideProfiles = null;
+                guideFeedback = null;
+            }).show();
+    }
+
+    private void guideSection(LinearLayout content, int title, int explanation) {
+        label(content, getString(title), 16, TEXT, true, 16).setAccessibilityHeading(true);
+        label(content, getString(explanation), 15, MUTED, false, 4);
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -298,6 +346,11 @@ public final class MainActivity extends Activity {
 
     private void start() {
         trackingFeedback.setVisibility(View.GONE);
+        if (!hasProfile(0) || !hasProfile(1)) {
+            setCalibrationOpen(true);
+            showImuGuide();
+            return;
+        }
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(Build.VERSION.SDK_INT >= 33
                 ? new String[] {Manifest.permission.CAMERA, Manifest.permission.POST_NOTIFICATIONS}
@@ -306,12 +359,6 @@ public final class MainActivity extends Activity {
         }
         try {
             VioConnection connection = selectedConnection();
-            for (String file : PROFILE) {
-                if (!new File(getFilesDir(), file).isFile()) {
-                    setCalibrationOpen(true);
-                    throw new IllegalArgumentException("Importa los dos archivos de calibración.");
-                }
-            }
             int frameRate = readInt(fps, 15, 60);
             String camera = cameraId.getText().toString().trim();
             if (camera.isEmpty()) throw new IllegalArgumentException("Indica el ID calibrado.");
@@ -367,9 +414,10 @@ public final class MainActivity extends Activity {
             yaml = yaml.replaceFirst("^\\s*%YAML[^\\r\\n]*[\\r\\n]+", "");
             Files.write(new File(getFilesDir(), name).toPath(), ("%YAML:1.0\n" + yaml).getBytes(StandardCharsets.UTF_8));
             trackingFeedback.setVisibility(View.GONE);
+            if (guideFeedback != null) guideFeedback.setVisibility(View.GONE);
             updateCalibrationSummary();
         } catch (IOException error) {
-            showFeedback(trackingFeedback, error.getMessage());
+            showFeedback(guideFeedback == null ? trackingFeedback : guideFeedback, error.getMessage());
         }
     }
 

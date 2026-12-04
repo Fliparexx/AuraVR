@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="imu_guide_title">Guía de calibración IMU</string>
+    <string name="imu_guide_intro">La IMU reúne el giroscopio y el acelerómetro del teléfono. AuraVR combina lo que miden con lo que ve la cámara para seguir tus giros y desplazamientos.</string>
+    <string name="imu_guide_files_title">1. Consigue los dos archivos de tu teléfono</string>
+    <string name="imu_guide_files">Busca un perfil OpenVINS medido para tu teléfono, la cámara trasera que usarás y el modo de captura indicado por el perfil. Son dos archivos de texto que suelen terminar en .yaml o .yml. El de cámara–IMU describe cómo se relacionan y se sincronizan ambos sensores. El de IMU describe las mediciones de movimiento.</string>
+    <string name="imu_guide_missing_title">Si todavía no tienes los archivos</string>
+    <string name="imu_guide_missing">Si partes de cero, pide ayuda para medir tu teléfono en la PC con OpenVINS Mobile y Kalibr. Esa medición registra la cámara y los sensores juntos y usa un patrón impreso. AuraVR importa los dos archivos resultantes. Al jugar, usa los detalles de la habitación para seguir tu posición. Mientras consigues los archivos, puedes usar Abrir visor y jugar con seguimiento de giro.</string>
+    <string name="imu_guide_details">Abrir documentación técnica de OpenVINS</string>
+    <string name="imu_guide_import_title">2. Importa cada archivo en su botón</string>
+    <string name="imu_guide_import">Guarda los archivos en Descargas y elígelos desde los botones de abajo. El archivo de cámara–IMU suele llamarse kalibr_imucam_chain.yaml. El de IMU suele llamarse kalibr_imu_chain.yaml. La app muestra cuáles ya importaste.</string>
+    <string name="imu_import_camera">Importar calibración cámara–IMU</string>
+    <string name="imu_import_sensor">Importar calibración IMU</string>
+    <string name="imu_guide_mount_title">3. Elige la cámara y coloca el teléfono</string>
+    <string name="imu_guide_mount">Abre Diagnóstico de cámaras y escribe el ID de la cámara usada al medir tu perfil. Usa los FPS recomendados para ese modo. Monta el móvil en el visor y mide en centímetros desde la cámara hasta el punto medio entre tus ojos. X es hacia la derecha, Y hacia arriba y Z hacia tu cara. Por ejemplo, si desde la cámara debes ir 2 cm hacia la izquierda, escribe −2 en X.</string>
+    <string name="imu_guide_diagnostics">Ver diagnóstico de cámaras</string>
+    <string name="imu_guide_start_title">4. Enciende y comprueba el seguimiento</string>
+    <string name="imu_guide_start">En AuraVR para Windows, elige SteamVR y activa Seguimiento posicional (6DoF). En Android pulsa Iniciar seguimiento. Deja el visor quieto un momento frente a una escena iluminada con detalles y haz un movimiento corto. Cuando aparezca 6DoF activo, abre el visor y pulsa Recentrar.</string>
+    <string name="imu_guide_problem">Si se pierde la posición, vuelve a una zona bien iluminada y comprueba que la cámara esté libre. Si la app indica que el perfil no es válido o que el modo no coincide, revisa los dos archivos y el ID de cámara. La calibración del teléfono solo se vuelve a importar cuando cambias de perfil.</string>
+</resources>

@@ -62,14 +62,53 @@ public class SpatialHeadTrackingTests
     public void ReacquisitionStartsFromTheOrientationAlreadyShownByTheGyroscope()
     {
         var tracking = new SpatialHeadTracking();
-        var marker = new SpatialCameraSample(0, 0, new(0, 0, 1), Quaternion.Identity, Vector3.Zero, Quaternion.Identity);
-        Assert.True(tracking.Observe(marker, 0, out _));
+        var camera = new SpatialCameraSample(0, 0, new(0, 0, 1), Quaternion.Identity, Vector3.Zero, Quaternion.Identity);
+        Assert.True(tracking.Observe(camera, 0, out _));
         tracking.LosePosition();
         var turned = Quaternion.CreateFromAxisAngle(Vector3.UnitY, .64f);
         var fallback = tracking.Fallback(new HeadPoseOutput { Rotation = turned });
-        Assert.True(tracking.Observe(marker with { CaptureMs = 400, Rotation = turned }, 404, out var returned));
+        Assert.True(tracking.Observe(camera with { CaptureMs = 400, Rotation = turned }, 404, out var returned));
         Assert.True(MathF.Abs(Quaternion.Dot(returned.Head.Rotation, fallback.Head.Rotation)) > .9999f);
         Nearly(fallback.Head.Position, returned.Head.Position);
+    }
+
+    [Fact]
+    public void BrowserGyroAndAndroidCameraAlignOnServerTimeAndReconnectKeepsTheWorld()
+    {
+        const double androidTime = 250_000;
+        const double pcTime = 12_000;
+        var tracking = new SpatialHeadTracking();
+        var browserYaw = Quaternion.CreateFromAxisAngle(Vector3.UnitY, .5f);
+        tracking.AddGyro(browserYaw, pcTime);
+        var native = new SpatialCameraSample(androidTime, 40_000, new(.2f, 0, 1),
+            Quaternion.Identity, Vector3.Zero, Quaternion.Identity);
+        Assert.True(tracking.Observe(native, pcTime + 40, out var first));
+        Assert.True(tracking.Observe(native with { CaptureMs = androidTime + 50, Position = new(.22f, 0, 1) },
+            pcTime + 90, out var moved));
+        Assert.True(moved.Head.Position.X > first.Head.Position.X);
+        tracking.LosePosition();
+        var fallback = tracking.Fallback(new HeadPoseOutput { Rotation = browserYaw });
+        Nearly(moved.Head.Position, fallback.Head.Position);
+        Assert.InRange(MathF.Abs(Quaternion.Dot(Quaternion.Identity, fallback.Head.Rotation)), .9999f, 1);
+
+        tracking.BeginSource();
+        var restarted = native with
+        {
+            CaptureMs = 78,
+            Position = new(-2, 0, 5),
+            Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, .25f)
+        };
+        Assert.True(tracking.Observe(restarted, pcTime + 140, out var reconnected));
+        Nearly(fallback.Head.Position, reconnected.Head.Position);
+        Assert.InRange(MathF.Abs(Quaternion.Dot(reconnected.Head.Rotation, fallback.Head.Rotation)), .9999f, 1);
+        Assert.True(tracking.RotateWithoutPosition(restarted with
+        {
+            CaptureMs = 101, Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, .3f)
+        }, out var nativeGyro));
+        Assert.False(tracking.HasPosition(pcTime + 155));
+        Assert.Equal(Vector3.Zero, nativeGyro.LinearVelocity);
+        Nearly(reconnected.Head.Position, nativeGyro.Head.Position);
+        Assert.InRange(MathF.Abs(Quaternion.Dot(nativeGyro.Head.Rotation, fallback.Head.Rotation)), .98f, .995f);
     }
 
     private static void Nearly(Vector3 expected, Vector3 actual) =>

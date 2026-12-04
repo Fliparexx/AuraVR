@@ -75,7 +75,7 @@
                             <Image x:Name="ImgQr" Width="170" Height="170" Stretch="Uniform"/>
                         </Border>
 
-                        <TextBlock Text="Abre en Chrome / Safari del móvil:" FontSize="11" Foreground="{StaticResource TextMuted}" HorizontalAlignment="Center"/>
+                        <TextBlock Text="Escanea el QR con el móvil" FontSize="11" Foreground="{StaticResource TextMuted}" HorizontalAlignment="Center"/>
                         <TextBox x:Name="TxtHttpsUrl" IsReadOnly="True" TextAlignment="Center" FontWeight="SemiBold"
                                  Margin="0,4,0,4" FontSize="12"/>
                         <TextBox x:Name="TxtHttpUrl" IsReadOnly="True" TextAlignment="Center"
@@ -395,6 +395,37 @@
                                 <TextBlock Text="Integración Nativa con SteamVR (Driver IVRVirtualDisplay)" FontSize="14" FontWeight="Bold" Margin="0,0,0,6"/>
                                 <TextBlock x:Name="LblSteamVrStatus" Text="Detectando SteamVR..." FontSize="12" Foreground="#93C5FD" Margin="0,0,0,10" TextWrapping="Wrap"/>
                                 <TextBlock x:Name="LblSteamVrFrames" Foreground="{StaticResource TextMuted}" Margin="0,0,0,10" TextWrapping="Wrap"/>
+                                <ToggleButton x:Name="SwSpatialTracking" Content="Seguimiento posicional (6DoF)"
+                                              Checked="AnyVideoSettingChanged" Unchecked="AnyVideoSettingChanged"
+                                              Foreground="{StaticResource TextPrimary}" Cursor="Hand" HorizontalAlignment="Left" Margin="0,0,0,8">
+                                    <ToggleButton.Template>
+                                        <ControlTemplate TargetType="ToggleButton">
+                                            <Border x:Name="SwitchFocus" Background="Transparent" BorderBrush="Transparent"
+                                                    BorderThickness="1" CornerRadius="5" Padding="2,4,8,4">
+                                                <DockPanel>
+                                                    <Border x:Name="SwitchTrack" DockPanel.Dock="Left" Width="40" Height="22"
+                                                            Background="#364155" CornerRadius="11" Margin="0,0,9,0">
+                                                        <Ellipse x:Name="SwitchThumb" Width="16" Height="16" Fill="White"
+                                                                 HorizontalAlignment="Left" VerticalAlignment="Center" Margin="3,0"/>
+                                                    </Border>
+                                                    <ContentPresenter VerticalAlignment="Center"/>
+                                                </DockPanel>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsChecked" Value="True">
+                                                    <Setter TargetName="SwitchTrack" Property="Background" Value="{StaticResource AccentBlue}"/>
+                                                    <Setter TargetName="SwitchThumb" Property="HorizontalAlignment" Value="Right"/>
+                                                </Trigger>
+                                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                                    <Setter TargetName="SwitchFocus" Property="BorderBrush" Value="#93C5FD"/>
+                                                </Trigger>
+                                                <Trigger Property="IsEnabled" Value="False">
+                                                    <Setter TargetName="SwitchFocus" Property="Opacity" Value="0.48"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </ToggleButton.Template>
+                                </ToggleButton>
                                 <CheckBox x:Name="ChkCameraControllers" Content="Permitir mandos por cámara"
                                           Checked="AnyVideoSettingChanged" Unchecked="AnyVideoSettingChanged" Margin="0,0,0,10"/>
 

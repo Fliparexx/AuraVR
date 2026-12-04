@@ -141,7 +141,11 @@ h1 {
   display: none;
 }
 
-.viewer-settings select, .viewer-settings input[type="number"] {
+#downloadViewerCert[hidden] {
+  display: none;
+}
+
+.viewer-settings select, .viewer-settings input[type="number"], #vioLink {
   width: 100%;
   padding: 8px;
   border: 1px solid #334155;
@@ -149,6 +153,10 @@ h1 {
   color: inherit;
   background: #1e293b;
   font: inherit;
+}
+
+#vioLink {
+  margin-top: 8px;
 }
 
 #hudBar {

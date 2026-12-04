@@ -8,8 +8,7 @@ class AuraHandCamera {
     this.swapHands = false;
     this.lensMode = 'auto';
     this.handsEnabled = true;
-    this.spatial = null;
-    this.onSpatial = () => {};
+    this.useNative = false;
     this.wideFov = 120;
     this.onLens = onLens;
   }
@@ -79,20 +78,130 @@ class AuraHandCamera {
     }
     if (this.session !== session || session.recovering) return false;
     session.wide = wide;
-    const settings = track.getSettings();
-    this.onLens(devices, message, JSON.stringify([settings.deviceId || track.label,
-      settings.zoom ?? 1, settings.width, settings.height]));
+    this.onLens(devices, message);
     return true;
   }
 
   async start() {
     if (this.active) return;
-    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia ||
-        typeof Worker === 'undefined' || typeof createImageBitmap === 'undefined') {
+    if (typeof Worker === 'undefined' || typeof createImageBitmap === 'undefined' ||
+        (!this.useNative && (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia))) {
       this.onStatus('idle', 'Abre el visor desde un enlace HTTPS de confianza o por USB ADB en un navegador compatible.');
       return;
     }
+    if (this.useNative) {
+      this.openNativeSession(0);
+      return;
+    }
     await this.openSession(0);
+  }
+
+  openNativeSession(failures) {
+    const session = { native: true, worker: null, ready: false, reading: false, pending: null, failures,
+      frameErrors: 0, lastSubmittedAt: -Infinity, deadline: null, timer: null, videoCallback: null };
+    this.session = session;
+    this.onStatus('loading', 'Preparando los mandos con la cámara de AuraVR para Android…');
+    try {
+      this.startWorker(session);
+    } catch (error) {
+      console.warn('AuraVR manos:', error);
+      this.recover(session);
+    }
+  }
+
+  queueNativeFrame(payload, capturedAt, focalPerWidth) {
+    const session = this.session;
+    if (!session?.native || session.recovering || !this.handsEnabled ||
+        !Number.isFinite(capturedAt) || capturedAt <= session.lastSubmittedAt ||
+        !(focalPerWidth > 0 && focalPerWidth < 5)) return;
+    session.lastSubmittedAt = capturedAt;
+    session.pending = { payload, capturedAt, focalPerWidth, receivedAt: performance.now() };
+    void this.processNativeFrame(session);
+  }
+
+  async processNativeFrame(session) {
+    if (this.session !== session || session.recovering || !session.ready || session.reading || !session.pending) return;
+    const { payload, capturedAt, receivedAt, focalPerWidth } = session.pending;
+    session.pending = null;
+    if (performance.now() - receivedAt > 260) return;
+    session.reading = true;
+    this.arm(session, 3500);
+    let image;
+    try {
+      image = await createImageBitmap(new Blob([payload], { type: 'image/jpeg' }));
+      if (this.session !== session || session.recovering) {
+        image.close();
+        return;
+      }
+      if (performance.now() - receivedAt > 260) {
+        clearTimeout(session.deadline);
+        session.reading = false;
+        image.close();
+        void this.processNativeFrame(session);
+        return;
+      }
+      session.receivedAt = receivedAt;
+      session.worker.postMessage({ type: 'frame', image, capturedAt, focalPerWidth,
+        swapHands: this.swapHands, handsEnabled: this.handsEnabled }, [image]);
+    } catch (error) {
+      image?.close();
+      if (this.session === session && !session.recovering) this.skipFrame(session, error.message);
+    }
+  }
+
+  startWorker(session) {
+    this.arm(session, 25000);
+    session.worker = new Worker('/hand-camera-worker.js?v=14');
+    session.worker.onmessage = ({ data }) => {
+      if (this.session !== session || session.recovering) return;
+      if (data.type === 'ready') {
+        clearTimeout(session.deadline);
+        session.ready = true;
+        session.lastMediaAt = performance.now();
+        this.onStatus('active', session.native ? 'Esperando imágenes de la cámara de AuraVR para Android…' :
+          'Coloca las manos delante de la cámara.');
+        if (session.native) void this.processNativeFrame(session);
+        else void this.capture(session);
+      } else if (data.type === 'hands') {
+        clearTimeout(session.deadline);
+        session.failures = 0;
+        session.frameErrors = 0;
+        session.reading = false;
+        if (session.native) {
+          if (this.handsEnabled) this.onHands(data.hands, data.capturedAt, false, data.coastingHands, session.receivedAt);
+          void this.processNativeFrame(session);
+        } else this.receiveLocalHands(session, data);
+      } else if (data.type === 'skipped') {
+        this.skipFrame(session, data.message);
+      } else if (data.type === 'error') {
+        console.warn('AuraVR manos:', data.message);
+        this.recover(session);
+      }
+    };
+    session.worker.onerror = session.worker.onmessageerror = () => this.recover(session);
+    session.worker.postMessage({ type: 'start', handsEnabled: this.handsEnabled });
+  }
+
+  receiveLocalHands(session, data) {
+    const now = performance.now();
+    const delay = now - data.capturedAt;
+    session.visibleCount = data.hands.filter(Boolean).length;
+    if (session.visibleCount) session.lastVisibleAt = now;
+    if (data.needsDetail) session.keepDetailUntil = now + 850;
+    session.processingMs += (delay - session.processingMs) * 0.18;
+    // Let video decoding and rendering use the phone between inferences.
+    const searching = now - session.lastVisibleAt > 500;
+    session.nextCapture = data.capturedAt + Math.max(session.frameInterval, searching ? 56 : 0,
+      session.processingMs / 0.72, delay + 3);
+    session.slowFrames = session.processingMs > 105 ? session.slowFrames + 1 : 0;
+    session.fastFrames = !searching && session.processingMs < 42 ? session.fastFrames + 1 : 0;
+    if (session.slowFrames >= 8 || session.fastFrames >= 120) {
+      session.maxEdge = session.slowFrames >= 8 ? Math.max(640, session.maxEdge - 160) :
+        Math.min(1280, session.maxEdge + 160);
+      session.slowFrames = session.fastFrames = 0;
+    }
+    if (this.handsEnabled) this.onHands(data.hands, data.capturedAt, false, data.coastingHands);
+    void this.capture(session);
   }
 
   async openSession(failures) {
@@ -120,51 +229,8 @@ class AuraHandCamera {
       this.arm(session, 6000);
       await camera.play();
       if (this.session !== session || session.recovering) return;
-      this.onStatus('loading', this.handsEnabled ? 'Cargando el seguimiento de manos…' : 'Preparando el seguimiento por marcador…');
-      this.arm(session, 25000);
-      session.worker = new Worker('/hand-camera-worker.js?v=13');
-      session.worker.onmessage = ({ data }) => {
-        if (this.session !== session || session.recovering) return;
-        if (data.type === 'ready') {
-          clearTimeout(session.deadline);
-          session.lastMediaAt = performance.now();
-          this.onStatus('active', 'Coloca las manos delante de la cámara.');
-          void this.capture(session);
-        } else if (data.type === 'spatial') {
-          if (this.spatial) this.onSpatial(data.scan, data.capturedAt);
-        } else if (data.type === 'hands') {
-          clearTimeout(session.deadline);
-          session.failures = 0;
-          session.frameErrors = 0;
-          session.reading = false;
-          const now = performance.now();
-          const delay = now - data.capturedAt;
-          session.visibleCount = data.hands.filter(Boolean).length;
-          if (session.visibleCount) session.lastVisibleAt = now;
-          if (data.needsDetail) session.keepDetailUntil = now + 850;
-          session.processingMs += (delay - session.processingMs) * 0.18;
-          // Let video decoding and rendering use the phone between inferences.
-          const searching = !this.spatial && now - session.lastVisibleAt > 500;
-          session.nextCapture = data.capturedAt + Math.max(session.frameInterval, searching ? 56 : 0,
-            session.processingMs / 0.72, delay + 3);
-          session.slowFrames = session.processingMs > 105 ? session.slowFrames + 1 : 0;
-          session.fastFrames = !searching && session.processingMs < 42 ? session.fastFrames + 1 : 0;
-          if (session.slowFrames >= 8 || session.fastFrames >= 120) {
-            session.maxEdge = session.slowFrames >= 8 ? Math.max(640, session.maxEdge - 160) :
-              Math.min(1280, session.maxEdge + 160);
-            session.slowFrames = session.fastFrames = 0;
-          }
-          if (this.handsEnabled) this.onHands(data.hands, data.capturedAt, false, data.coastingHands);
-          void this.capture(session);
-        } else if (data.type === 'skipped') {
-          this.skipFrame(session, data.message);
-        } else if (data.type === 'error') {
-          console.warn('AuraVR manos:', data.message);
-          this.recover(session);
-        }
-      };
-      session.worker.onerror = session.worker.onmessageerror = () => this.recover(session);
-      session.worker.postMessage({ type: 'start', handsEnabled: this.handsEnabled });
+      this.onStatus('loading', 'Cargando el seguimiento de manos…');
+      this.startWorker(session);
     } catch (error) {
       if (this.session !== session || session.recovering) return;
       console.warn('AuraVR cámara:', error);
@@ -185,11 +251,12 @@ class AuraHandCamera {
     if (this.session !== session || session.recovering) return;
     session.recovering = true;
     this.release(session);
-    if (this.handsEnabled) this.onHands([null, null], performance.now());
-    if (this.spatial) this.onSpatial({}, performance.now());
+    if (this.handsEnabled) this.onHands(null, 0, false, null, session.native ? performance.now() : undefined);
     this.onStatus('loading', 'Recuperando el seguimiento de manos…');
     session.timer = setTimeout(() => {
-      if (this.session === session) void this.openSession(session.failures + 1);
+      if (this.session !== session) return;
+      if (session.native) this.openNativeSession(session.failures + 1);
+      else void this.openSession(session.failures + 1);
     }, Math.min(4000, 250 * 2 ** Math.min(session.failures, 4)));
   }
 
@@ -218,6 +285,8 @@ class AuraHandCamera {
     if (++session.frameErrors >= 4) {
       console.warn('AuraVR cuadros de cámara:', message);
       this.recover(session);
+    } else if (session.native) {
+      void this.processNativeFrame(session);
     } else {
       this.waitForFrame(session, session.frameInterval);
     }
@@ -259,7 +328,7 @@ class AuraHandCamera {
         return;
       }
       session.worker.postMessage({ type: 'frame', image, capturedAt, swapHands: this.swapHands,
-        handsEnabled: this.handsEnabled, spatial: this.spatial,
+        handsEnabled: this.handsEnabled,
         diagonalFov: session.wide ? this.wideFov : undefined }, [image]);
     } catch (error) {
       image?.close();
@@ -272,7 +341,7 @@ class AuraHandCamera {
     this.cancelFrameWait(session);
     session.worker?.terminate();
     session.stream?.getTracks().forEach(track => track.stop());
-    session.camera.srcObject = null;
+    if (session.camera) session.camera.srcObject = null;
   }
 
   stop(message = 'Cámara apagada.') {
@@ -280,7 +349,7 @@ class AuraHandCamera {
     this.session = null;
     if (session) {
       this.release(session);
-      this.onHands(null, 0);
+      this.onHands(null, 0, false, null, session.native ? performance.now() : undefined);
     }
     this.onStatus('idle', message);
   }

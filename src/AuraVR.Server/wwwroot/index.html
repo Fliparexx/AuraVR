@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0d1017" />
   <link rel="manifest" href="/manifest.json" />
   <title>AuraVR 2K Cardboard</title>
-  <link rel="stylesheet" href="/style.css?v=6" />
+  <link rel="stylesheet" href="/style.css?v=8" />
 </head>
 <body>
   <canvas id="vrCanvas"></canvas>
@@ -43,15 +43,15 @@
 
       <div class="secondary-row">
         <button id="btnRecenterSetup" class="sec-btn">Recentrar Vista</button>
-        <a href="/cert/auravr.cer" class="sec-btn">Descargar Cert (.cer)</a>
+        <a id="downloadViewerCert" href="/cert/auravr.cer" class="sec-btn">Descargar Cert (.cer)</a>
       </div>
 
       <details class="viewer-settings">
         <summary>Ajustes del visor</summary>
-        <label for="trackingMode">Seguimiento de cabeza</label>
+        <label for="trackingMode">Seguimiento rotacional</label>
         <select id="trackingMode">
           <option value="auto">Automático</option>
-          <option value="orientation">Orientación del navegador</option>
+          <option value="orientation">Sensor de orientación</option>
           <option value="off">Desactivado</option>
         </select>
         <label><input id="lensCorrection" type="checkbox" checked /> Corrección de lente</label>
@@ -63,41 +63,30 @@
       </details>
 
       <details class="viewer-settings">
-        <summary>Posición de cabeza 6DoF</summary>
-        <label><input id="spatialEnabled" type="checkbox" disabled /> Seguir un marcador fijo</label>
-        <a href="/spatial-marker-print.html" target="_blank" rel="noopener" class="sec-btn">Abrir marcador para imprimir</a>
-        <label>Ancho medido del QR sin borde blanco (mm)
-          <input id="spatialSize" type="number" min="60" max="400" value="125" />
-        </label>
-        <label>Distancia de calibración entre cámara y marcador (mm)
-          <input id="spatialDistance" type="number" min="250" max="1200" value="500" />
-        </label>
-        <button id="spatialCalibrate" type="button" class="sec-btn" disabled>Calibrar cámara frontal al marcador</button>
-        <p id="spatialStatus" class="status-line" role="status">Disponible al conectar AuraVR en modo SteamVR.</p>
-        <details>
-          <summary>Montaje de la cámara en el visor</summary>
-          <label>Desde la cámara hasta el centro entre los ojos, derecha X (cm)
-            <input id="spatialX" type="number" min="-25" max="25" step="0.1" />
-          </label>
-          <label>Arriba Y (cm)<input id="spatialY" type="number" min="-25" max="25" step="0.1" /></label>
-          <label>Hacia tu cara Z (cm)<input id="spatialZ" type="number" min="-25" max="25" step="0.1" /></label>
-          <label>Giro horizontal (°)<input id="spatialYaw" type="number" min="-180" max="180" value="0" /></label>
-          <label>Giro vertical (°)<input id="spatialPitch" type="number" min="-180" max="180" value="0" /></label>
-          <label>Inclinación (°)<input id="spatialRoll" type="number" min="-180" max="180" value="0" /></label>
-        </details>
+        <summary>Seguimiento 6DoF con OpenVINS</summary>
+        <p id="vioStatus" class="status-line" role="status">Conecta AuraVR en modo SteamVR.</p>
+        <div id="vioPairingControls" hidden>
+          <button id="btnPairVio" class="sec-btn" type="button">Vincular AuraVR VIO por Wi‑Fi</button>
+          <button id="btnCopyVioLink" class="sec-btn" type="button">Copiar enlace de vinculación</button>
+          <input id="vioLink" type="text" aria-label="Enlace de vinculación" autocomplete="off" spellcheck="false" readonly hidden />
+          <p id="vioPairingHelp" class="status-line" role="status" hidden></p>
+        </div>
+        <p class="status-line">Activa el 6DoF en Windows y configura la distancia de la cámara a los ojos en Android.</p>
       </details>
 
       <details class="viewer-settings">
         <summary>Mandos por cámara</summary>
         <button id="btnHandControls" class="sec-btn" type="button" aria-pressed="false" disabled>Activar cámara trasera</button>
-        <label for="handLens">Lente para el seguimiento por cámara</label>
-        <select id="handLens">
-          <option value="auto">Trasera automática (gran angular si está disponible)</option>
-          <option value="standard">Solo trasera normal</option>
-        </select>
-        <label id="wideFovLabel" hidden>Campo diagonal del gran angular (°)
-          <input id="wideFov" type="number" min="60" max="150" step="1" value="120" />
-        </label>
+        <div id="handLensControls">
+          <label for="handLens">Lente para el seguimiento por cámara</label>
+          <select id="handLens">
+            <option value="auto">Trasera automática (gran angular si está disponible)</option>
+            <option value="standard">Solo trasera normal</option>
+          </select>
+          <label id="wideFovLabel" hidden>Campo diagonal del gran angular (°)
+            <input id="wideFov" type="number" min="60" max="150" step="1" value="120" />
+          </label>
+        </div>
         <p id="lensStatus" class="status-line" role="status"></p>
         <label><input id="swapHands" type="checkbox" /> Intercambiar manos izquierda y derecha</label>
         <p id="handStatus" class="status-line" role="status">Activa Permitir mandos por cámara en AuraVR para Windows.</p>
@@ -114,7 +103,7 @@
     </div>
   </div>
 
-  <script src="/hand-camera.js?v=13"></script>
-  <script src="/app.js?v=16"></script>
+  <script src="/hand-camera.js?v=14"></script>
+  <script type="module" src="/app.js?v=19"></script>
 </body>
 </html>

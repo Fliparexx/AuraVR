@@ -1,0 +1,514 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package com.auravr.vio;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+
+public final class MainActivity extends Activity {
+    private static final String[] PROFILE = {"kalibr_imucam_chain.yaml", "kalibr_imu_chain.yaml"};
+    private static final int CAMERA_PERMISSION = 110;
+    private static final int BACKGROUND = 0xff090f1d;
+    private static final int SURFACE = 0xff111a2d;
+    private static final int INPUT = 0xff0b1324;
+    private static final int BORDER = 0xff2c3b56;
+    private static final int TEXT = 0xffeef4ff;
+    private static final int MUTED = 0xffafbdd3;
+    private static final int ACCENT = 0xff80e7f3;
+    private static final int ALERT = 0xffffb4a7;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private TextView status;
+    private TextView viewerFeedback;
+    private TextView trackingFeedback;
+    private EditText cameraId;
+    private EditText port;
+    private TextView portLabel;
+    private TextView pairedServer;
+    private Switch wireless;
+    private VioConnection wifiConnection;
+    private EditText fps;
+    private Switch hands;
+    private EditText[] mountFields;
+    private TextView profileSummary;
+    private Button calibrationToggle;
+    private LinearLayout calibration;
+    private String lastStatus;
+
+    @Override public void onCreate(Bundle state) {
+        setTheme(R.style.Theme_AuraVr);
+        super.onCreate(state);
+        SharedPreferences settings = getPreferences(MODE_PRIVATE);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(BACKGROUND);
+        LinearLayout form = column();
+        form.setPadding(dp(20), dp(18), dp(20), dp(24));
+        int formWidth = Math.min(getResources().getDisplayMetrics().widthPixels, dp(640));
+        scroll.addView(form, new FrameLayout.LayoutParams(formWidth, FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+        setContentView(scroll);
+        addViewerCard(form);
+        String savedLink = settings.getString("wifiLink", "");
+        if (!savedLink.isEmpty()) {
+            try { wifiConnection = VioConnection.parse(savedLink); }
+            catch (IllegalArgumentException ignored) { }
+        }
+        addConnectionCard(form, settings);
+        addTrackingCard(form, settings, state);
+        if (state == null) acceptPairingIntent(getIntent());
+    }
+
+    private void addViewerCard(LinearLayout form) {
+        LinearLayout hero = column();
+        GradientDrawable gradient = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            new int[] {0xff203e60, 0xff182847, 0xff141e35});
+        gradient.setCornerRadius(dp(24));
+        gradient.setStroke(dp(1), 0xff3b5875);
+        hero.setBackground(gradient);
+        hero.setPadding(dp(20), dp(20), dp(20), dp(14));
+        append(form, hero, 0);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout identity = column();
+        label(identity, "AuraVR 2K", 30, TEXT, true, 0);
+        label(identity, "Visor de PC", 15, MUTED, false, 4);
+        header.addView(identity, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        ImageView emblem = new ImageView(this);
+        emblem.setImageResource(R.drawable.auravr_headset);
+        emblem.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        header.addView(emblem, new LinearLayout.LayoutParams(dp(84), dp(68)));
+        append(hero, header, 0);
+
+        button(hero, "Abrir visor", true, 18, () -> openViewer(false));
+        button(hero, "Abrir en el navegador", false, 7, () -> openViewer(true));
+        viewerFeedback = label(hero, "", 13, ALERT, false, 8);
+        viewerFeedback.setVisibility(View.GONE);
+        viewerFeedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    }
+
+    private void addConnectionCard(LinearLayout form, SharedPreferences settings) {
+        LinearLayout connection = card(form, "Conexión");
+        wireless = toggle(connection, "Usar Wi‑Fi", settings.getBoolean("wireless", !settings.contains("port")), 7);
+        pairedServer = label(connection, "", 14, MUTED, false, 4);
+        button(connection, "Pegar enlace de conexión Wi‑Fi", false, 10, this::pastePairing);
+        portLabel = label(connection, "Puerto HTTP reenviado por USB", 13, MUTED, false, 12);
+        port = input(connection, settings.getString("port", "8080"));
+        port.setId(R.id.auravr_usb_port);
+        portLabel.setLabelFor(port.getId());
+        port.setInputType(InputType.TYPE_CLASS_NUMBER);
+        wireless.setOnCheckedChangeListener((view, checked) -> {
+            settings.edit().putBoolean("wireless", checked).apply();
+            viewerFeedback.setVisibility(View.GONE);
+            updateNetworkFields();
+        });
+        updateNetworkFields();
+    }
+
+    private void addTrackingCard(LinearLayout form, SharedPreferences settings, Bundle state) {
+        LinearLayout tracking = card(form, "Seguimiento 6DoF");
+        status = label(tracking, "", 14, MUTED, false, 10);
+        status.setTypeface(Typeface.MONOSPACE);
+        status.setBackground(surface(INPUT, 11, BORDER));
+        status.setPadding(dp(12), dp(10), dp(12), dp(10));
+        trackingFeedback = label(tracking, "", 13, ALERT, false, 8);
+        trackingFeedback.setVisibility(View.GONE);
+        trackingFeedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+
+        button(tracking, "Iniciar seguimiento", false, 10, this::start);
+        button(tracking, "Detener seguimiento", false, 6, () -> {
+            trackingFeedback.setVisibility(View.GONE);
+            stopService(new Intent(this, TrackingService.class));
+        });
+        hands = toggle(tracking, "Compartir cámara con los mandos", settings.getBoolean("hands", false), 8);
+        hands.setId(R.id.auravr_share_hands);
+        calibrationToggle = button(tracking, "", false, 8, () -> setCalibrationOpen(calibration.getVisibility() != View.VISIBLE));
+        calibration = column();
+        append(tracking, calibration, 8);
+        profileSummary = label(calibration, "", 13, MUTED, false, 0);
+        button(calibration, "Importar calibración cámara–IMU", false, 8, () -> importFile(0));
+        button(calibration, "Importar calibración IMU", false, 6, () -> importFile(1));
+
+        cameraId = field(calibration, "ID de la cámara trasera calibrada", settings.getString("camera", "0"),
+            InputType.TYPE_CLASS_TEXT, R.id.auravr_camera_id);
+        fps = field(calibration, "FPS de cámara (15–60)", settings.getString("fps", "30"),
+            InputType.TYPE_CLASS_NUMBER, R.id.auravr_camera_fps);
+        label(calibration, "Montaje del teléfono en el visor", 15, TEXT, true, 15);
+        final String[] names = {"X hacia la derecha (cm)", "Y hacia arriba (cm)", "Z hacia tus ojos (cm)",
+                                "Giro horizontal (°)", "Inclinación vertical (°)", "Rotación de pantalla (°)"};
+        final int[] ids = {R.id.auravr_mount_x, R.id.auravr_mount_y, R.id.auravr_mount_z,
+                           R.id.auravr_mount_heading, R.id.auravr_mount_pitch, R.id.auravr_mount_roll};
+        mountFields = new EditText[names.length];
+        for (int index = 0; index < names.length; index++)
+            mountFields[index] = field(calibration, names[index], settings.getString("mount" + index, index < 3 ? "" : "0"),
+                InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL | InputType.TYPE_NUMBER_FLAG_SIGNED, ids[index]);
+        button(calibration, "Diagnóstico de cámaras", false, 12, this::reportCameras);
+        updateCalibrationSummary();
+        setCalibrationOpen(state != null && state.getBoolean("calibrationOpen"));
+    }
+
+    private void openViewer(boolean external) {
+        try {
+            String link = selectedConnection().viewerUrl();
+            Intent intent = external
+                ? new Intent(Intent.ACTION_VIEW, Uri.parse(link))
+                : new Intent(this, ViewerActivity.class).putExtra(ViewerActivity.EXTRA_VIEWER_LINK, link);
+            startActivity(intent);
+            viewerFeedback.setVisibility(View.GONE);
+        } catch (android.content.ActivityNotFoundException missing) {
+            showFeedback(viewerFeedback, "No se pudo abrir el visor.");
+        } catch (RuntimeException error) {
+            showFeedback(viewerFeedback, error.getMessage());
+        }
+    }
+
+    private void setCalibrationOpen(boolean open) {
+        calibration.setVisibility(open ? View.VISIBLE : View.GONE);
+        calibrationToggle.setText(open ? "Ocultar calibración y cámara" : "Calibración y cámara");
+    }
+
+    private void updateCalibrationSummary() {
+        boolean camera = new File(getFilesDir(), PROFILE[0]).isFile();
+        boolean imu = new File(getFilesDir(), PROFILE[1]).isFile();
+        profileSummary.setText((camera ? "Cámara–IMU importada" : "Falta calibración cámara–IMU") + "\n" +
+            (imu ? "IMU importada" : "Falta calibración IMU"));
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        state.putBoolean("calibrationOpen", calibration.getVisibility() == View.VISIBLE);
+        super.onSaveInstanceState(state);
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        acceptPairingIntent(intent);
+    }
+
+    private void acceptPairingIntent(Intent intent) {
+        if (intent != null && Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) {
+            try { pair(intent.getDataString()); }
+            catch (IllegalArgumentException error) { showFeedback(viewerFeedback, error.getMessage()); }
+        }
+    }
+
+    private void pastePairing() {
+        LinearLayout body = column();
+        body.setPadding(dp(20), dp(10), dp(20), 0);
+        EditText input = input(body, "");
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setHint("Enlace del QR de AuraVR");
+        ClipboardManager clipboard = getSystemService(ClipboardManager.class);
+        ClipData clip = clipboard == null ? null : clipboard.getPrimaryClip();
+        if (clip != null && clip.getItemCount() > 0) {
+            CharSequence text = clip.getItemAt(0).getText();
+            if (text != null && (text.toString().startsWith("https://") || text.toString().startsWith("auravr://")))
+                input.setText(text);
+        }
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Vincular con la PC").setView(body)
+            .setNegativeButton("Cancelar", null).setPositiveButton("Guardar enlace", null).create();
+        dialog.setOnShowListener(view -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+            try { pair(input.getText().toString()); dialog.dismiss(); }
+            catch (IllegalArgumentException error) { input.setError(error.getMessage()); }
+        }));
+        dialog.show();
+    }
+
+    private void pair(String link) {
+        wifiConnection = VioConnection.parse(link);
+        getPreferences(MODE_PRIVATE).edit().putString("wifiLink", wifiConnection.viewerUrl()).putBoolean("wireless", true).apply();
+        wireless.setChecked(true);
+        viewerFeedback.setVisibility(View.GONE);
+        updateNetworkFields();
+    }
+
+    private void updateNetworkFields() {
+        boolean wifi = wireless.isChecked();
+        portLabel.setVisibility(wifi ? View.GONE : View.VISIBLE);
+        port.setVisibility(portLabel.getVisibility());
+        pairedServer.setText(wifi ? (wifiConnection == null ? "Escanea el QR de AuraVR en la PC para vincular el visor."
+            : "PC enlazada: " + wifiConnection.server()) : "USB mediante ADB.");
+    }
+
+    private VioConnection selectedConnection() {
+        if (!wireless.isChecked()) {
+            try { return VioConnection.usb(readInt(port, 1, 65535)); }
+            catch (IllegalArgumentException error) { throw new IllegalArgumentException("Introduce un puerto USB entre 1 y 65535."); }
+        }
+        if (wifiConnection == null) throw new IllegalArgumentException("Vincula este teléfono con el QR de AuraVR en la PC.");
+        return wifiConnection;
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        handler.post(refresh);
+    }
+
+    @Override protected void onPause() {
+        handler.removeCallbacks(refresh);
+        super.onPause();
+    }
+
+    private final Runnable refresh = new Runnable() {
+        @Override public void run() {
+            String message = TrackingService.status;
+            if (!message.equals(lastStatus)) {
+                status.setText(message);
+                status.setTextColor(message.startsWith("6DoF activo") ? ACCENT : MUTED);
+                lastStatus = message;
+            }
+            handler.postDelayed(this, 350);
+        }
+    };
+
+    private void start() {
+        trackingFeedback.setVisibility(View.GONE);
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(Build.VERSION.SDK_INT >= 33
+                ? new String[] {Manifest.permission.CAMERA, Manifest.permission.POST_NOTIFICATIONS}
+                : new String[] {Manifest.permission.CAMERA}, CAMERA_PERMISSION);
+            return;
+        }
+        try {
+            VioConnection connection = selectedConnection();
+            for (String file : PROFILE) {
+                if (!new File(getFilesDir(), file).isFile()) {
+                    setCalibrationOpen(true);
+                    throw new IllegalArgumentException("Importa los dos archivos de calibración.");
+                }
+            }
+            int frameRate = readInt(fps, 15, 60);
+            String camera = cameraId.getText().toString().trim();
+            if (camera.isEmpty()) throw new IllegalArgumentException("Indica el ID calibrado.");
+            float[] raw = new float[mountFields.length];
+            for (int index = 0; index < raw.length; index++) {
+                raw[index] = Float.parseFloat(mountFields[index].getText().toString().replace(',', '.'));
+                if (!Float.isFinite(raw[index]) || Math.abs(raw[index]) > (index < 3 ? 35 : 180))
+                    throw new IllegalArgumentException("Revisa las medidas del montaje.");
+            }
+            if (Math.sqrt(raw[0]*raw[0]+raw[1]*raw[1]+raw[2]*raw[2]) > 35)
+                throw new IllegalArgumentException("Mide la distancia hasta los ojos en centímetros.");
+            SharedPreferences.Editor saved = getPreferences(MODE_PRIVATE).edit().putString("camera", camera)
+                .putString("fps", Integer.toString(frameRate))
+                .putBoolean("hands", hands.isChecked());
+            if (!connection.wireless()) saved.putString("port", port.getText().toString());
+            for (int index = 0; index < raw.length; index++) saved.putString("mount" + index, Float.toString(raw[index]));
+            saved.apply();
+            startForegroundService(new Intent(this, TrackingService.class).putExtra("port", connection.wireless() ? 8080 : readInt(port, 1, 65535))
+                .putExtra("camera", camera)
+                .putExtra("wifi", connection.wireless() ? connection.viewerUrl() : null)
+                .putExtra("fps", frameRate).putExtra("hands", hands.isChecked())
+                .putExtra("mount", VioPackets.mount(raw[0], raw[1], raw[2], raw[3], raw[4], raw[5])));
+        } catch (NumberFormatException error) {
+            setCalibrationOpen(true);
+            showFeedback(trackingFeedback, "Revisa los FPS y completa las medidas de la cámara a los ojos.");
+        } catch (RuntimeException error) {
+            showFeedback(trackingFeedback, error.getMessage());
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request == CAMERA_PERMISSION && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) start();
+    }
+
+    private void importFile(int index) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
+        startActivityForResult(intent, 200 + index);
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request < 200 || request >= 200 + PROFILE.length || result != RESULT_OK || data == null || data.getData() == null) return;
+        String name = PROFILE[request - 200];
+        try (InputStream input = getContentResolver().openInputStream(data.getData());
+             ByteArrayOutputStream buffer = new ByteArrayOutputStream()) {
+            if (input == null) throw new IOException("No se pudo leer el archivo.");
+            byte[] block = new byte[4096];
+            for (int count; (count = input.read(block)) != -1 && buffer.size() <= 128_000;) buffer.write(block, 0, count);
+            if (buffer.size() > 128_000 || buffer.size() < 32) throw new IOException("Archivo de calibración no válido.");
+            String yaml = new String(buffer.toByteArray(), StandardCharsets.UTF_8);
+            if (yaml.startsWith("\uFEFF")) yaml = yaml.substring(1);
+            yaml = yaml.replaceFirst("^\\s*%YAML[^\\r\\n]*[\\r\\n]+", "");
+            Files.write(new File(getFilesDir(), name).toPath(), ("%YAML:1.0\n" + yaml).getBytes(StandardCharsets.UTF_8));
+            trackingFeedback.setVisibility(View.GONE);
+            updateCalibrationSummary();
+        } catch (IOException error) {
+            showFeedback(trackingFeedback, error.getMessage());
+        }
+    }
+
+    private void reportCameras() {
+        CameraManager manager = (CameraManager)getSystemService(Context.CAMERA_SERVICE);
+        StringBuilder result = new StringBuilder();
+        try {
+            for (String id : manager.getCameraIdList()) {
+                CameraCharacteristics camera = manager.getCameraCharacteristics(id);
+                if (!Integer.valueOf(CameraCharacteristics.LENS_FACING_BACK).equals(camera.get(CameraCharacteristics.LENS_FACING))) continue;
+                result.append("Cámara ").append(id)
+                    .append(" · reloj ").append(camera.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE))
+                    .append(" · referencia ").append(camera.get(CameraCharacteristics.LENS_POSE_REFERENCE))
+                    .append(" · intrínsecos ").append(java.util.Arrays.toString(camera.get(CameraCharacteristics.LENS_INTRINSIC_CALIBRATION)))
+                    .append(" · distorsión ").append(java.util.Arrays.toString(camera.get(CameraCharacteristics.LENS_DISTORTION)))
+                    .append(" · rotación ").append(java.util.Arrays.toString(camera.get(CameraCharacteristics.LENS_POSE_ROTATION)))
+                    .append(" · traslación ").append(java.util.Arrays.toString(camera.get(CameraCharacteristics.LENS_POSE_TRANSLATION)))
+                    .append('\n');
+            }
+        } catch (Exception error) {
+            result.append("Camera2: ").append(error.getMessage());
+        }
+        ScrollView scroll = new ScrollView(this);
+        TextView details = new TextView(this);
+        details.setText(result.length() == 0 ? "No se encontró una cámara trasera." : result.toString());
+        details.setTextColor(TEXT);
+        details.setTextSize(14);
+        details.setTextIsSelectable(true);
+        details.setPadding(dp(20), dp(10), dp(20), dp(10));
+        scroll.addView(details);
+        new AlertDialog.Builder(this).setTitle("Diagnóstico de cámaras").setView(scroll)
+            .setPositiveButton("Cerrar", null).show();
+    }
+
+    private static int readInt(EditText field, int low, int high) {
+        int value = Integer.parseInt(field.getText().toString());
+        if (value < low || value > high) throw new IllegalArgumentException("Valor fuera del intervalo: " + low + "–" + high);
+        return value;
+    }
+
+    private int dp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private LinearLayout column() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        return layout;
+    }
+
+    private void append(LinearLayout parent, View child, int marginTop) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.topMargin = dp(marginTop);
+        parent.addView(child, params);
+    }
+
+    private GradientDrawable surface(int color, int radius, int border) {
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(color);
+        background.setCornerRadius(dp(radius));
+        if (border != Color.TRANSPARENT) background.setStroke(dp(1), border);
+        return background;
+    }
+
+    private LinearLayout card(LinearLayout parent, String title) {
+        LinearLayout panel = column();
+        panel.setBackground(surface(SURFACE, 20, BORDER));
+        panel.setPadding(dp(17), dp(16), dp(17), dp(16));
+        append(parent, panel, 12);
+        TextView heading = label(panel, title, 20, TEXT, true, 0);
+        heading.setAccessibilityHeading(true);
+        return panel;
+    }
+
+    private TextView label(LinearLayout form, String text, int size, int color, boolean bold, int marginTop) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextColor(color);
+        view.setTextSize(size);
+        if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        append(form, view, marginTop);
+        return view;
+    }
+
+    private EditText field(LinearLayout form, String title, String value, int inputType, int id) {
+        TextView label = label(form, title, 13, MUTED, false, 12);
+        EditText field = input(form, value);
+        field.setInputType(inputType);
+        field.setId(id);
+        label.setLabelFor(id);
+        return field;
+    }
+
+    private EditText input(LinearLayout form, String value) {
+        EditText field = new EditText(this);
+        field.setSingleLine(true);
+        field.setTextColor(TEXT);
+        field.setHintTextColor(MUTED);
+        field.setTextSize(16);
+        field.setMinHeight(dp(46));
+        field.setBackground(surface(INPUT, 10, BORDER));
+        field.setPadding(dp(12), dp(7), dp(12), dp(7));
+        field.setText(value);
+        append(form, field, 4);
+        return field;
+    }
+
+    private Switch toggle(LinearLayout form, String title, boolean checked, int marginTop) {
+        Switch control = new Switch(this);
+        control.setText(title);
+        control.setTextColor(TEXT);
+        control.setTextSize(15);
+        control.setMinHeight(dp(48));
+        control.setSwitchPadding(dp(12));
+        control.setChecked(checked);
+        append(form, control, marginTop);
+        return control;
+    }
+
+    private Button button(LinearLayout form, String title, boolean primary, int marginTop, Runnable click) {
+        Button button = new Button(this);
+        button.setText(title);
+        button.setAllCaps(false);
+        button.setTextColor(primary ? INPUT : TEXT);
+        button.setTextSize(primary ? 16 : 14);
+        button.setTypeface(Typeface.DEFAULT, primary ? Typeface.BOLD : Typeface.NORMAL);
+        button.setMinHeight(dp(primary ? 52 : 48));
+        button.setPadding(dp(10), dp(8), dp(10), dp(8));
+        button.setStateListAnimator(null);
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(primary ? 0x26091526 : 0x33b6edff),
+            surface(primary ? ACCENT : INPUT, 11, primary ? Color.TRANSPARENT : BORDER), null));
+        button.setOnClickListener(view -> click.run());
+        append(form, button, marginTop);
+        return button;
+    }
+
+    private static void showFeedback(TextView view, String message) {
+        view.setText(message == null ? "No se pudo completar la acción." : message);
+        view.setVisibility(View.VISIBLE);
+    }
+}

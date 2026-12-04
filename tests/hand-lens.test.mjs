@@ -91,6 +91,51 @@ test('supports numbered manual lenses and recovers from a failed lens switch', a
   }
 });
 
+test('shared Android frames keep their capture timestamps without opening a browser camera', async () => {
+  const sent = [], updates = [];
+  let tick = 35;
+  const browser = {
+    Blob, performance: { now: () => tick }, setTimeout, clearTimeout,
+    createImageBitmap: async jpeg => {
+      assert.equal(jpeg.type, 'image/jpeg');
+      return { close() {} };
+    },
+    Worker: class {
+      postMessage(packet) { sent.push(packet); }
+      terminate() {}
+    }
+  };
+  const { camera, opened } = cameraFixture([['main', 'Rear']], undefined, 1, '', browser);
+  camera.session = null;
+  camera.useNative = true;
+  camera.onHands = (...args) => updates.push(args);
+  await camera.start();
+  try {
+    assert.equal(opened.length, 0);
+    assert.deepEqual(sent.map(packet => packet.type), ['start']);
+    const worker = camera.session.worker;
+    const bytes = new Uint8Array([255, 216, 255, 217]);
+    camera.queueNativeFrame(bytes, 250000, .72);
+    tick = 55;
+    camera.queueNativeFrame(bytes, 250020, .72);
+    worker.onmessage({ data: { type: 'ready' } });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(sent[1].capturedAt, 250020);
+    assert.equal(sent[1].focalPerWidth, .72);
+    camera.queueNativeFrame(bytes, 250010, .72);
+    camera.queueNativeFrame(bytes, 250030, .72);
+    camera.queueNativeFrame(bytes, 250040, .72);
+    worker.onmessage({ data: { type: 'hands', capturedAt: 250020, hands: [null, null] } });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(updates[0][1], 250020);
+    assert.equal(updates[0][4], 55, 'local arrival is not used as the Android capture timestamp');
+    assert.equal(sent[2].capturedAt, 250040, 'only the most recent waiting image is decoded');
+    assert.equal(opened.length, 0);
+  } finally {
+    camera.stop();
+  }
+});
+
 test('blank frames keep searching; a silent worker recovers without a click and manual stop cancels retries', async () => {
   let now = 100, id = 0;
   const timers = new Map(), workers = [], received = [], captures = [];

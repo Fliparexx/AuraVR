@@ -1,4 +1,5 @@
 using System;
+using System.Buffers.Binary;
 using System.IO;
 using System.Net.Http;
 using System.Net.WebSockets;
@@ -96,6 +97,126 @@ public class AuraVRTests
         {
             NativeLibrary.Free(lib);
         }
+    }
+
+    [Fact]
+    public async Task VioLoopbackLeaseRelaysOnlyFramesWithTheirMatchingTrackedPose()
+    {
+        var cfg = new AppConfig
+        {
+            SourceMode = CaptureSourceMode.SteamVR, StreamAudio = false,
+            AllowCameraControllers = true, HttpPort = 18081, HttpsPort = 18444
+        };
+        using var server = new WebStreamingServer(cfg);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        await server.StartAsync();
+        var token = timeout.Token;
+        try
+        {
+            var origin = $"ws://127.0.0.1:{cfg.HttpPort}";
+            using var viewer = new ClientWebSocket();
+            await viewer.ConnectAsync(new Uri(origin + "/ws"), token);
+            using var browserPublisher = new ClientWebSocket();
+            browserPublisher.Options.SetRequestHeader("Origin", $"http://127.0.0.1:{cfg.HttpPort}");
+            await Assert.ThrowsAsync<WebSocketException>(() => browserPublisher.ConnectAsync(new Uri(origin + "/vio"), token));
+            using var producer = new ClientWebSocket();
+            await producer.ConnectAsync(new Uri(origin + "/vio"), token);
+            using var conflictingProducer = new ClientWebSocket();
+            await Assert.ThrowsAsync<WebSocketException>(() => conflictingProducer.ConnectAsync(new Uri(origin + "/vio"), token));
+
+            await SendText("""{"type":"vio-hands","enabled":true}""");
+            await SendText("""{"type":"ping","t":100}""");
+            await ReadUntil((type, bytes) => type == WebSocketMessageType.Text &&
+                Encoding.UTF8.GetString(bytes).Contains("\"pong\""));
+
+            const double captureStamp = 83_903_362.987;
+            var frame = new byte[24];
+            frame[0] = 0x14;
+            frame[20] = frame[22] = 0xff;
+            frame[21] = 0xd8;
+            frame[23] = 0xd9;
+            BinaryPrimitives.WriteDoubleLittleEndian(frame.AsSpan(8), captureStamp);
+            BinaryPrimitives.WriteSingleLittleEndian(frame.AsSpan(16), .8f);
+            var invalid = (byte[])frame.Clone();
+            BinaryPrimitives.WriteDoubleLittleEndian(invalid.AsSpan(8), captureStamp - 1);
+            await producer.SendAsync(invalid, WebSocketMessageType.Binary, true, token);
+
+            var pose = new byte[SpatialCameraSample.PacketSize];
+            pose[0] = 0x12;
+            pose[1] = 1;
+            BinaryPrimitives.WriteDoubleLittleEndian(pose.AsSpan(8), captureStamp);
+            BinaryPrimitives.WriteSingleLittleEndian(pose.AsSpan(40), 1f);
+            BinaryPrimitives.WriteSingleLittleEndian(pose.AsSpan(68), 1f);
+            await producer.SendAsync(pose, WebSocketMessageType.Binary, true, token);
+            await producer.SendAsync(frame, WebSocketMessageType.Binary, true, token);
+            var relayed = await ReadUntil((type, bytes) => type == WebSocketMessageType.Binary && bytes.Length > 0 && bytes[0] == 0x14);
+            Assert.Equal(frame, relayed);
+
+            pose[1] = 0;
+            await producer.SendAsync(pose, WebSocketMessageType.Binary, true, token);
+            await ReadUntil((type, bytes) => type == WebSocketMessageType.Text &&
+                Encoding.UTF8.GetString(bytes).Contains("\"state\":\"lost\""));
+            await producer.CloseAsync(WebSocketCloseStatus.NormalClosure, null, token);
+            await ReadUntil((type, bytes) => type == WebSocketMessageType.Text &&
+                Encoding.UTF8.GetString(bytes).Contains("\"state\":\"idle\""));
+
+            using var activeVio = new ClientWebSocket();
+            await activeVio.ConnectAsync(new Uri(origin + "/vio"), token);
+            pose[1] = 1;
+            await activeVio.SendAsync(pose, WebSocketMessageType.Binary, true, token);
+            await ReadUntil((type, bytes) => type == WebSocketMessageType.Text &&
+                Encoding.UTF8.GetString(bytes).Contains("\"state\":\"tracking\""));
+
+            string viewerUrl = "https://192.0.2.24:18444/";
+            string pairedUrl = server.BuildViewerPairingUrl(viewerUrl);
+            Assert.Contains("#vio=", pairedUrl);
+            cfg.EnableSpatialTracking = false;
+            server.NotifyConfigChanged();
+            Assert.Equal(pairedUrl, server.BuildViewerPairingUrl(viewerUrl));
+
+            var closed = await activeVio.ReceiveAsync(new ArraySegment<byte>(new byte[128]), token);
+            Assert.Equal(WebSocketMessageType.Close, closed.MessageType);
+            Assert.Equal(WebSocketCloseStatus.PolicyViolation, closed.CloseStatus);
+            Assert.Equal("6DoF desactivado en Windows", closed.CloseStatusDescription);
+            await activeVio.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, token);
+            await ReadUntil((type, bytes) => type == WebSocketMessageType.Text &&
+                Encoding.UTF8.GetString(bytes).Contains("\"type\":\"vio\",\"enabled\":false,\"state\":\"idle\""));
+            using var blockedVio = new ClientWebSocket();
+            blockedVio.Options.CollectHttpResponseDetails = true;
+            await Assert.ThrowsAsync<WebSocketException>(() => blockedVio.ConnectAsync(new Uri(origin + "/vio"), token));
+            Assert.Equal(System.Net.HttpStatusCode.Locked, blockedVio.HttpStatusCode);
+
+            cfg.EnableSpatialTracking = true;
+            server.NotifyConfigChanged();
+            using var reenabledVio = new ClientWebSocket();
+            await reenabledVio.ConnectAsync(new Uri(origin + "/vio"), token);
+            await SendText("""{"type":"ping","t":200}""");
+            await ReadUntil((type, bytes) => type == WebSocketMessageType.Text &&
+                Encoding.UTF8.GetString(bytes).Contains("\"type\":\"pong\",\"t\":200"));
+            await reenabledVio.CloseAsync(WebSocketCloseStatus.NormalClosure, null, token);
+
+            Task SendText(string json) => viewer.SendAsync(new ArraySegment<byte>(Encoding.UTF8.GetBytes(json)),
+                WebSocketMessageType.Text, true, token);
+
+            async Task<byte[]> ReadUntil(Func<WebSocketMessageType, byte[], bool> match)
+            {
+                var buffer = new byte[8192];
+                while (true)
+                {
+                    using var stream = new MemoryStream();
+                    WebSocketReceiveResult part;
+                    do
+                    {
+                        part = await viewer.ReceiveAsync(new ArraySegment<byte>(buffer), token);
+                        Assert.NotEqual(WebSocketMessageType.Close, part.MessageType);
+                        stream.Write(buffer, 0, part.Count);
+                    } while (!part.EndOfMessage);
+                    var bytes = stream.ToArray();
+                    if (match(part.MessageType, bytes)) return bytes;
+                }
+            }
+        }
+        finally { await server.StopAsync(); }
     }
 
     [Theory]

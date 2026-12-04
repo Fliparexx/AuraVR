@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.AuraVr" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#80E7F3</item>
+        <item name="android:colorBackground">#090F1D</item>
+        <item name="android:windowBackground">#090F1D</item>
+        <item name="android:statusBarColor">#090F1D</item>
+        <item name="android:navigationBarColor">#090F1D</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+    <item name="auravr_usb_port" type="id" />
+    <item name="auravr_share_hands" type="id" />
+    <item name="auravr_camera_id" type="id" />
+    <item name="auravr_camera_fps" type="id" />
+    <item name="auravr_mount_x" type="id" />
+    <item name="auravr_mount_y" type="id" />
+    <item name="auravr_mount_z" type="id" />
+    <item name="auravr_mount_heading" type="id" />
+    <item name="auravr_mount_pitch" type="id" />
+    <item name="auravr_mount_roll" type="id" />
+</resources>

@@ -13,10 +13,10 @@ internal readonly record struct SpatialCameraSample(double CaptureMs, uint AgeMi
     public static bool TryRead(ReadOnlySpan<byte> packet, out SpatialCameraSample sample)
     {
         sample = default;
-        if (packet.Length != PacketSize || packet[0] != 0x12 || packet[1] != 1) return false;
+        if (packet.Length != PacketSize || packet[0] != 0x12 || packet[1] is not (1 or 3)) return false;
         var capture = BitConverter.ToDouble(packet[8..]);
         var age = BitConverter.ToUInt32(packet[4..]);
-        Vector3 position = ReadVector(packet[16..]);
+        Vector3 position = packet[1] == 1 ? ReadVector(packet[16..]) : Vector3.Zero;
         Quaternion camera = ReadRotation(packet[28..]);
         Vector3 offset = ReadVector(packet[44..]);
         Quaternion mount = ReadRotation(packet[56..]);
@@ -42,8 +42,9 @@ internal readonly record struct SpatialHeadSample(HeadPoseOutput Head, HeadPoseO
 internal sealed class SpatialHeadTracking
 {
     private static readonly Vector3 EyeOrigin = new(0f, 1.65f, 0f);
-    private Vector3 _markerOrigin;
-    private Quaternion _markerToTracking;
+    private Vector3 _sourceOrigin;
+    private Quaternion _sourceToTracking;
+    private Vector3 _trackingOrigin = EyeOrigin;
     private Vector3 _cameraPosition;
     private Quaternion _cameraRotation;
     private Vector3 _eyesInCamera;
@@ -56,11 +57,23 @@ internal sealed class SpatialHeadTracking
     private double _lastArrival = double.NegativeInfinity;
     private bool _positionAvailable;
     private bool _hasReference;
+    private bool _newSource;
     private readonly Queue<(double Time, Quaternion Rotation)> _gyroSamples = new(32);
 
     public bool HasPosition(double now) => _positionAvailable && now - _lastArrival <= 260;
+    public bool HasReference => _hasReference;
 
     public void LosePosition() => _positionAvailable = false;
+    public void ClearGyro() => _gyroSamples.Clear();
+
+    public void BeginSource()
+    {
+        _newSource = true;
+        _lastCapture = double.NegativeInfinity;
+        _suspectPosition = null;
+        _suspectRotation = null;
+        LosePosition();
+    }
 
     public void AddGyro(Quaternion rotation, double time)
     {
@@ -75,6 +88,7 @@ internal sealed class SpatialHeadTracking
     {
         _hasReference = false;
         _positionAvailable = false;
+        _newSource = false;
         _lastCapture = _lastArrival = double.NegativeInfinity;
         _suspectPosition = null;
         _suspectRotation = null;
@@ -86,29 +100,34 @@ internal sealed class SpatialHeadTracking
     {
         observed = default;
         if (sample.CaptureMs <= _lastCapture) return false;
-        bool initialize = !_hasReference || sample.EyesInCamera != _eyesInCamera ||
+        bool initialize = _newSource || !_hasReference || sample.EyesInCamera != _eyesInCamera ||
             MathF.Abs(Quaternion.Dot(sample.HeadInCamera, _headInCamera)) < .999996f;
+        Quaternion? previousEyeRotation = initialize && _hasReference
+            ? Quaternion.Normalize(_cameraRotation * _headInCamera) : null;
         if (initialize)
         {
+            var previousHeading = previousEyeRotation is Quaternion previous ? Yaw(previous) : 0;
+            _trackingOrigin = _hasReference ? _latest.Head.Position : EyeOrigin;
             _eyesInCamera = sample.EyesInCamera;
             _headInCamera = sample.HeadInCamera;
-            _markerOrigin = sample.Position + Vector3.Transform(_eyesInCamera, sample.Rotation);
+            _sourceOrigin = sample.Position + Vector3.Transform(_eyesInCamera, sample.Rotation);
             var eyeRotation = Quaternion.Normalize(sample.Rotation * _headInCamera);
-            var forward = Vector3.Transform(-Vector3.UnitZ, eyeRotation);
-            _markerToTracking = Quaternion.CreateFromAxisAngle(Vector3.UnitY, -MathF.Atan2(-forward.X, -forward.Z));
+            _sourceToTracking = Quaternion.CreateFromAxisAngle(Vector3.UnitY, previousHeading - Yaw(eyeRotation));
             _hasReference = true;
+            _newSource = false;
             _suspectPosition = null;
             _suspectRotation = null;
         }
-        var position = EyeOrigin + Vector3.Transform(sample.Position - _markerOrigin, _markerToTracking);
-        var rotation = Quaternion.Normalize(_markerToTracking * sample.Rotation);
+        var position = _trackingOrigin + Vector3.Transform(sample.Position - _sourceOrigin, _sourceToTracking);
+        var rotation = Quaternion.Normalize(_sourceToTracking * sample.Rotation);
         var seconds = (float)Math.Clamp((sample.CaptureMs - _lastCapture) / 1000, .008, .15);
         bool resuming = !HasPosition(now);
         var previousHead = _latest.Head;
         if (initialize)
         {
-            _cameraPosition = position;
-            _cameraRotation = rotation;
+            _cameraRotation = previousEyeRotation is Quaternion previous
+                ? Quaternion.Normalize(previous * Quaternion.Conjugate(_headInCamera)) : rotation;
+            _cameraPosition = _trackingOrigin - Vector3.Transform(_eyesInCamera, _cameraRotation);
         }
         else
         {
@@ -142,13 +161,16 @@ internal sealed class SpatialHeadTracking
         var headPosition = _cameraPosition + Vector3.Transform(_eyesInCamera, _cameraRotation);
         var angular = initialize || resuming ? Vector3.Zero : AngularVelocity(previousHead.Rotation, headRotation, seconds);
         var velocity = initialize || resuming ? Vector3.Zero : Limit((headPosition - previousHead.Position) / seconds, 4);
-        if (GyroAt(sample.CaptureMs) is Quaternion gyro)
+        // Android's capture time and the browser's performance clock have
+        // different origins. Align both observations on the server timeline.
+        var localCapture = now - sample.AgeMicros / 1000.0;
+        if (GyroAt(localCapture) is Quaternion gyro)
             _gyroToTracking = Quaternion.Normalize(headRotation * Quaternion.Conjugate(gyro));
         else if (initialize)
             _gyroToTracking = Quaternion.Identity;
 
         _lastCapture = sample.CaptureMs;
-        _lastArrival = now;
+        _lastArrival = localCapture;
         _positionAvailable = true;
         _latest = observed = new(Pose(headPosition, headRotation, angular),
             Pose(_cameraPosition, _cameraRotation, angular), velocity);
@@ -161,12 +183,16 @@ internal sealed class SpatialHeadTracking
         foreach (var next in _gyroSamples)
         {
             if (next.Time >= target)
-                return previous is { } before && next.Time > before.Time
-                    ? Quaternion.Slerp(before.Rotation, next.Rotation, (float)((target - before.Time) / (next.Time - before.Time)))
-                    : next.Rotation;
+            {
+                if (previous is { } before && target - before.Time <= 120 && next.Time - target <= 120 &&
+                    next.Time > before.Time)
+                    return Quaternion.Slerp(before.Rotation, next.Rotation, (float)((target - before.Time) / (next.Time - before.Time)));
+                if (next.Time - target <= 120) return next.Rotation;
+                return previous is { } recent && target - recent.Time <= 120 ? recent.Rotation : null;
+            }
             previous = next;
         }
-        return previous?.Rotation;
+        return previous is { } prior && target - prior.Time <= 120 ? prior.Rotation : null;
     }
 
     public SpatialHeadSample Fallback(HeadPoseOutput gyro)
@@ -179,6 +205,26 @@ internal sealed class SpatialHeadTracking
         _cameraPosition = position - Vector3.Transform(_eyesInCamera, _cameraRotation);
         return new(Pose(position, orientation, angular),
             Pose(_cameraPosition, _cameraRotation, angular), Vector3.Zero);
+    }
+
+    public SpatialHeadSample Hold()
+    {
+        var head = Pose(_latest.Head.Position, Quaternion.Normalize(_cameraRotation * _headInCamera), Vector3.Zero);
+        return new(head, Pose(_cameraPosition, _cameraRotation, Vector3.Zero), Vector3.Zero);
+    }
+
+    // Optional Android gyro already expressed in the current VIO world frame.
+    // It can rotate the current view independently of the browser.
+    public bool RotateWithoutPosition(SpatialCameraSample sample, out SpatialHeadSample view)
+    {
+        view = default;
+        if (!_hasReference || _newSource || sample.CaptureMs <= _lastCapture) return false;
+        LosePosition();
+        _lastCapture = sample.CaptureMs;
+        _cameraRotation = Quaternion.Normalize(_sourceToTracking * sample.Rotation);
+        _cameraPosition = _latest.Head.Position - Vector3.Transform(_eyesInCamera, _cameraRotation);
+        view = Hold();
+        return true;
     }
 
     private static HeadPoseOutput Pose(Vector3 position, Quaternion rotation, Vector3 angular)
@@ -201,4 +247,10 @@ internal sealed class SpatialHeadTracking
     }
 
     private static Vector3 Limit(Vector3 value, float maximum) => value * Math.Min(1, maximum / Math.Max(value.Length(), .0001f));
+
+    private static float Yaw(Quaternion rotation)
+    {
+        var forward = Vector3.Transform(-Vector3.UnitZ, rotation);
+        return MathF.Atan2(-forward.X, -forward.Z);
+    }
 }

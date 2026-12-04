@@ -19,6 +19,8 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _telemetryTimer;
     private bool _loadingUi = true;
     private bool _isRunning;
+    private bool _usbQrSelected;
+    private string _phoneUrl = "";
     private List<NativeMonitorInfo> _monitors = new();
     private List<WindowEntry> _windows = new();
 
@@ -121,6 +123,8 @@ public partial class MainWindow : Window
         SldSharpness.Value = _config.ViewerSharpness;
         ChkStreamAudio.IsChecked = _config.StreamAudio;
         ChkCameraControllers.IsChecked = _config.AllowCameraControllers;
+        SwSpatialTracking.IsChecked = _config.EnableSpatialTracking;
+        SwSpatialTracking.IsEnabled = _config.SourceMode == CaptureSourceMode.SteamVR;
 
         CmbLensProfile.SelectedIndex = Math.Clamp(_config.LensProfileIndex, 0, AppConfig.LensProfiles.Count - 1);
         SldK1.Value = _config.LensK1;
@@ -181,11 +185,13 @@ public partial class MainWindow : Window
     {
         if (CmbNetwork.SelectedItem is not NetworkEndpointOption opt) return;
         _config.PreferredIp = opt.Ip;
-        var httpsUrl = $"https://{opt.Ip}:{_config.HttpsPort}";
-        var httpUrl = $"http://{opt.Ip}:{_config.HttpPort}";
+        var host = _usbQrSelected ? "localhost" : opt.Ip;
+        var httpsUrl = $"https://{host}:{_config.HttpsPort}";
+        var httpUrl = $"http://{host}:{_config.HttpPort}";
         TxtHttpsUrl.Text = httpsUrl;
         TxtHttpUrl.Text = httpUrl;
-        ImgQr.Source = NetworkHelper.GenerateQrCode(httpsUrl);
+        _phoneUrl = _usbQrSelected ? httpUrl : _server.BuildViewerPairingUrl(httpsUrl);
+        ImgQr.Source = NetworkHelper.GenerateQrCode(_phoneUrl);
     }
 
     private void RefreshTargets()
@@ -250,6 +256,7 @@ public partial class MainWindow : Window
             {
                 await _server.StopAsync();
                 _isRunning = false;
+                UpdateQrForSelectedIp();
                 BtnPower.Content = "▶  INICIAR SERVIDOR VR";
                 BtnPower.Background = new SolidColorBrush(Color.FromRgb(16, 185, 129));
                 StatusBadge.Background = new SolidColorBrush(Color.FromRgb(31, 41, 55));
@@ -274,6 +281,7 @@ public partial class MainWindow : Window
         if (_isRunning) return;
         await _server.StartAsync();
         _isRunning = true;
+        UpdateQrForSelectedIp();
         BtnPower.Content = "■  DETENER SERVIDOR";
         BtnPower.Background = new SolidColorBrush(Color.FromRgb(239, 68, 68));
         StatusBadge.Background = new SolidColorBrush(Color.FromRgb(6, 78, 59));
@@ -326,6 +334,8 @@ public partial class MainWindow : Window
         _config.JpegQuality = (int)SldJpegQuality.Value;
         _config.StreamAudio = ChkStreamAudio.IsChecked == true;
         _config.AllowCameraControllers = ChkCameraControllers.IsChecked == true;
+        _config.EnableSpatialTracking = SwSpatialTracking.IsChecked == true;
+        SwSpatialTracking.IsEnabled = _config.SourceMode == CaptureSourceMode.SteamVR;
 
         _config.LensProfileIndex = Math.Max(0, CmbLensProfile.SelectedIndex);
         _config.LensK1 = (float)SldK1.Value;
@@ -351,6 +361,7 @@ public partial class MainWindow : Window
     private void CmbNetwork_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loadingUi) return;
+        _usbQrSelected = false;
         UpdateQrForSelectedIp();
         _config.Save();
     }
@@ -367,6 +378,7 @@ public partial class MainWindow : Window
             _loadingUi = false;
         }
         SyncConfigFromUi();
+        if (sender == CmbSourceMode) UpdateQrForSelectedIp();
     }
 
     private void CmbResolution_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -464,8 +476,8 @@ public partial class MainWindow : Window
 
     private void BtnCopyUrl_Click(object sender, RoutedEventArgs e)
     {
-        Clipboard.SetText(TxtHttpsUrl.Text);
-        AppendLog($"URL copiada: {TxtHttpsUrl.Text}");
+        Clipboard.SetText(_phoneUrl);
+        AppendLog("Enlace del visor copiado.");
     }
 
     private void BtnAdbUsb_Click(object sender, RoutedEventArgs e)
@@ -474,10 +486,8 @@ public partial class MainWindow : Window
         AppendLog(msg);
         if (ok)
         {
-            var usbUrl = $"http://localhost:{_config.HttpPort}";
-            ImgQr.Source = NetworkHelper.GenerateQrCode(usbUrl);
-            TxtHttpsUrl.Text = $"https://localhost:{_config.HttpsPort}";
-            TxtHttpUrl.Text = usbUrl;
+            _usbQrSelected = true;
+            UpdateQrForSelectedIp();
         }
         MessageBox.Show(msg, "Conexión USB (ADB)", MessageBoxButton.OK, ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
     }

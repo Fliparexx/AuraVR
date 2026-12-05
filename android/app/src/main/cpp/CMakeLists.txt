@@ -22,7 +22,10 @@ target_include_directories(auravr_vio SYSTEM PRIVATE "${ov}/ov_core/src" "${ov}/
     "${ov}/ov_msckf/src" "${opencv}/jni/include" "${deps}/eigen3" "${boost}/include")
 target_compile_features(auravr_vio PRIVATE cxx_std_17)
 target_compile_definitions(auravr_vio PRIVATE ROS_AVAILABLE=0 ENABLE_ARUCO_TAGS=0 ANDRIOD=1)
-target_compile_options(auravr_vio PRIVATE -O2)
+# OpenVINS includes __FILE__ in diagnostics, so keep those paths relative in distributed APKs.
+target_compile_options(auravr_vio PRIVATE -O2
+    "-ffile-prefix-map=${OPENVINS_MOBILE}=open-vins-mobile"
+    "-ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=android/app/src/main/cpp")
 add_library(opencv_java4 SHARED IMPORTED)
 set_target_properties(opencv_java4 PROPERTIES IMPORTED_LOCATION "${opencv}/libs/${ANDROID_ABI}/libopencv_java4.so")
 target_link_libraries(auravr_vio PRIVATE opencv_java4 log)

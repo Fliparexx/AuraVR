@@ -68,7 +68,7 @@ std::string readString(JNIEnv* env, jstring value) {
     return result;
 }
 
-void checkCalibration(const std::string& folder) {
+double checkCalibration(const std::string& folder) {
     const cv::FileStorage chain(folder + "/kalibr_imucam_chain.yaml", cv::FileStorage::READ);
     const cv::FileStorage inertial(folder + "/kalibr_imu_chain.yaml", cv::FileStorage::READ);
     const auto camera = chain["cam0"];
@@ -96,6 +96,12 @@ void checkCalibration(const std::string& folder) {
         if (imu[key].empty() || !(static_cast<double>(imu[key]) > 0.0))
             throw std::runtime_error("El perfil requiere las densidades de ruido y caminata aleatoria de la IMU.");
     }
+    const auto focus = camera["auravr_focus_distance"];
+    if (focus.empty()) return -1.0;
+    const double distance = static_cast<double>(focus);
+    if ((!focus.isInt() && !focus.isReal()) || !std::isfinite(distance) || distance < 0)
+        throw std::runtime_error("El enfoque fijo del perfil de cámara no es válido.");
+    return distance;
 }
 }
 
@@ -103,7 +109,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_auravr_vio_OpenVins_create(
     JNIEnv* env, jclass, jstring directory, jdoubleArray metadata, jboolean shareHands) {
     try {
         const std::string folder = readString(env, directory);
-        checkCalibration(folder);
+        const double focus = checkCalibration(folder);
         auto parser = std::make_shared<ov_core::YamlParser>(folder + "/estimator_config.yaml", false);
         ov_msckf::VioManagerOptions options;
         options.print_and_load(parser);
@@ -140,8 +146,8 @@ extern "C" JNIEXPORT jlong JNICALL Java_com_auravr_vio_OpenVins_create(
         }
         engine->estimator = std::make_unique<AuraEstimator>(options);
         const jdouble data[] = { static_cast<double>(engine->width), static_cast<double>(engine->height),
-                                 focal, options.calib_camimu_dt };
-        env->SetDoubleArrayRegion(metadata, 0, 4, data);
+                                 focal, options.calib_camimu_dt, focus };
+        env->SetDoubleArrayRegion(metadata, 0, 5, data);
         return reinterpret_cast<jlong>(engine.release());
     } catch (const std::exception& error) {
         fail(env, error.what());

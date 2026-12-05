@@ -8,9 +8,13 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
+import android.content.Context;
 import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
 import android.graphics.ImageFormat;
+import android.graphics.Matrix;
 import android.graphics.Rect;
+import android.hardware.display.DisplayManager;
 import android.hardware.Sensor;
 import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
@@ -20,6 +24,8 @@ import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraDevice;
 import android.hardware.camera2.CameraManager;
 import android.hardware.camera2.CaptureRequest;
+import android.hardware.camera2.CaptureResult;
+import android.hardware.camera2.TotalCaptureResult;
 import android.hardware.camera2.params.StreamConfigurationMap;
 import android.media.Image;
 import android.media.ImageReader;
@@ -31,6 +37,7 @@ import android.os.PowerManager;
 import android.os.SystemClock;
 import android.util.Range;
 import android.util.Size;
+import android.view.Display;
 import java.io.File;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
@@ -42,22 +49,31 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.TreeSet;
 import javax.net.ssl.SSLException;
 import okhttp3.OkHttpClient;
 import okhttp3.Response;
 import okhttp3.WebSocket;
 import okhttp3.WebSocketListener;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 public final class TrackingService extends Service implements SensorEventListener {
     static volatile String status = "Seguimiento detenido.";
+    static volatile boolean calibrating;
+    static volatile boolean trackingActive;
+    static volatile Bitmap calibrationPreview;
+    static final String ACTION_CALIBRATE = "com.auravr.vio.CALIBRATE";
+    static final String ACTION_FINISH_CALIBRATION = "com.auravr.vio.FINISH_CALIBRATION";
     private static final String CHANNEL = "auravr-vio";
     private static final long MAX_AGE_NS = 260_000_000;
+    private static final int CALIBRATION_SECONDS = 75;
     private final Object queue = new Object();
     private final ArrayDeque<Imu> imu = new ArrayDeque<>();
     private final ArrayDeque<Motion> gyro = new ArrayDeque<>();
     private final ArrayDeque<Motion> accelerometer = new ArrayDeque<>();
     private volatile boolean stopping;
-    private volatile boolean failed;
+    private volatile boolean preserveStatus;
     private volatile WebSocket liveSocket;
     private WebSocket connection;
     private OkHttpClient network;
@@ -80,6 +96,16 @@ public final class TrackingService extends Service implements SensorEventListene
     private boolean sendHands;
     private boolean captureStarted;
     private int networkRetries;
+    private boolean calibrationMode;
+    private boolean savingCalibration;
+    private CalibrationCapture calibration;
+    private long calibrationDeadline;
+    private long lastPreview;
+    private long lastCalibrationStatus;
+    private int sensorOrientation;
+    private float manualFocus = -1;
+    private final TreeSet<String> activePhysicalIds = new TreeSet<>();
+    private JSONObject calibrationSession;
 
     private record Motion(long time, float x, float y, float z) {}
     private record Imu(long time, float ax, float ay, float az, Motion gyroscope) {}
@@ -87,24 +113,30 @@ public final class TrackingService extends Service implements SensorEventListene
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
+    static File calibrationArchive(Context context) { return new File(context.getFilesDir(), "AuraVR-calibracion.zip"); }
+
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_FINISH_CALIBRATION.equals(intent.getAction())) {
+            if (calibrationMode && handler != null) handler.post(this::finishCalibration);
+            else if (handler == null) stopSelf();
+            return START_NOT_STICKY;
+        }
         if (intent == null || "stop".equals(intent.getAction())) {
             stopSelf();
             return START_NOT_STICKY;
         }
         if (handler != null) return START_NOT_STICKY;
+        calibrationMode = ACTION_CALIBRATE.equals(intent.getAction());
         mount = intent.getFloatArrayExtra("mount");
         selectedId = intent.getStringExtra("camera");
         wantedRate = intent.getIntExtra("fps", 30);
         sendHands = intent.getBooleanExtra("hands", false);
         int port = intent.getIntExtra("port", 8080);
-        if (mount == null || mount.length != 7 || selectedId == null || port < 1 || port > 65535) {
+        if (selectedId == null || wantedRate < 15 || wantedRate > 60 ||
+            (!calibrationMode && (mount == null || mount.length != 7 || port < 1 || port > 65535))) {
             stopSelf();
             return START_NOT_STICKY;
         }
-        String wifi = intent.getStringExtra("wifi");
-        VioConnection endpoint = wifi == null ? VioConnection.usb(port) : VioConnection.parse(wifi);
-        String transport = endpoint.wireless() ? "Wi-Fi" : "USB";
         Notification note = notification();
         if (Build.VERSION.SDK_INT >= 30)
             startForeground(41, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA);
@@ -112,11 +144,26 @@ public final class TrackingService extends Service implements SensorEventListene
         PowerManager power = (PowerManager)getSystemService(POWER_SERVICE);
         wake = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Auravr:Vio");
         wake.acquire();
-        status = "Cargando la calibración de OpenVINS…";
         cameraThread = new HandlerThread("AuravrCapture");
         cameraThread.start();
         handler = new Handler(cameraThread.getLooper());
-        new Thread(() -> estimate(endpoint, transport), "AuravrOpenVins").start();
+        if (calibrationMode) {
+            calibrating = true;
+            calibrationPreview = null;
+            status = "Preparando la cámara y los sensores…";
+            handler.post(this::prepareCapture);
+            handler.postDelayed(() -> {
+                if (!stopping && !savingCalibration && calibrationDeadline == 0)
+                    abort("No llegaron fotogramas sincronizados. Cierra la cámara y vuelve a intentarlo.");
+            }, 15_000);
+        } else {
+            trackingActive = true;
+            String wifi = intent.getStringExtra("wifi");
+            VioConnection endpoint = wifi == null ? VioConnection.usb(port) : VioConnection.parse(wifi);
+            String transport = endpoint.wireless() ? "Wi-Fi" : "USB";
+            status = "Cargando la calibración de OpenVINS…";
+            new Thread(() -> estimate(endpoint, transport), "AuravrOpenVins").start();
+        }
         return START_NOT_STICKY;
     }
 
@@ -124,10 +171,11 @@ public final class TrackingService extends Service implements SensorEventListene
         NotificationManager manager = getSystemService(NotificationManager.class);
         manager.createNotificationChannel(new NotificationChannel(CHANNEL, "Seguimiento AuraVR", NotificationManager.IMPORTANCE_LOW));
         PendingIntent activity = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, TrackingService.class).setAction("stop"), PendingIntent.FLAG_IMMUTABLE);
+        String action = calibrationMode ? ACTION_FINISH_CALIBRATION : "stop";
+        PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, TrackingService.class).setAction(action), PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_menu_camera)
-            .setContentTitle("AuraVR VIO").setContentText("La cámara está reservada para el seguimiento.")
-            .setContentIntent(activity).addAction(new Notification.Action.Builder(null, "Detener", stop).build())
+            .setContentTitle("AuraVR VIO").setContentText(calibrationMode ? "Grabación de calibración local." : "La cámara está reservada para el seguimiento.")
+            .setContentIntent(activity).addAction(new Notification.Action.Builder(null, calibrationMode ? "Guardar" : "Detener", stop).build())
             .setOngoing(true).build();
     }
 
@@ -138,11 +186,12 @@ public final class TrackingService extends Service implements SensorEventListene
             try (InputStream input = getAssets().open("estimator_config.yaml")) {
                 Files.copy(input, new File(profile, "estimator_config.yaml").toPath(), StandardCopyOption.REPLACE_EXISTING);
             }
-            double[] metadata = new double[4];
+            double[] metadata = new double[5];
             engine = OpenVins.create(profile.getAbsolutePath(), metadata, sendHands);
             if (engine == 0) throw new IllegalArgumentException("OpenVINS no pudo iniciar el perfil.");
             width = (int)metadata[0];
             height = (int)metadata[1];
+            manualFocus = (float)metadata[4];
             float focal = (float)metadata[2];
             long imuMargin = Math.max(0L, Math.round(metadata[3] * 1e9)) + 4_000_000;
             if (stopping) return;
@@ -293,6 +342,24 @@ public final class TrackingService extends Service implements SensorEventListene
                 throw new IllegalArgumentException("La cámara seleccionada no declara reloj REALTIME. No se puede sincronizar con la IMU.");
             StreamConfigurationMap map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
             Size[] sizes = map == null ? null : map.getOutputSizes(ImageFormat.YUV_420_888);
+            if (calibrationMode) {
+                Size mode = calibrationSize(sizes);
+                width = mode.getWidth();
+                height = mode.getHeight();
+                Integer orientation = characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION);
+                sensorOrientation = orientation == null ? 0 : orientation;
+                if (supportsManualFocus()) {
+                    Float nearest = characteristics.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);
+                    if (nearest != null && nearest > 0f) manualFocus = Math.min(1f, nearest);
+                }
+                calibrationSession = new JSONObject().put("schemaVersion", 1).put("cameraId", selectedId)
+                    .put("timestampSource", "REALTIME").put("width", width).put("height", height)
+                    .put("sensorOrientation", sensorOrientation).put("requestedFps", wantedRate)
+                    .put("requestedFocusDistance", manualFocus < 0 ? JSONObject.NULL : manualFocus)
+                    .put("focusDistanceCalibration", characteristics.get(CameraCharacteristics.LENS_INFO_FOCUS_DISTANCE_CALIBRATION));
+                calibration = new CalibrationCapture(calibrationArchive(this), calibrationSession,
+                    width, height, handler, error -> abort("Grabación de calibración: " + error));
+            }
             if (sizes == null || !Arrays.asList(sizes).contains(new Size(width, height)))
                 throw new IllegalArgumentException("Camera2 no ofrece el modo calibrado " + width + "×" + height + " YUV.");
             sensors = getSystemService(SensorManager.class);
@@ -301,12 +368,30 @@ public final class TrackingService extends Service implements SensorEventListene
             if (a == null || g == null || !sensors.registerListener(this, a, 5000, handler) ||
                 !sensors.registerListener(this, g, 5000, handler))
                 throw new IllegalArgumentException("No se pudo abrir el acelerómetro y el giroscopio.");
-            reader = ImageReader.newInstance(width, height, ImageFormat.YUV_420_888, 3);
+            reader = ImageReader.newInstance(width, height, ImageFormat.YUV_420_888, calibrationMode ? 5 : 3);
             reader.setOnImageAvailableListener(this::acceptImage, handler);
             openCamera();
         } catch (Exception error) {
             abort("Cámara: " + error.getMessage());
         }
+    }
+
+    private static Size calibrationSize(Size[] sizes) {
+        if (sizes != null) {
+            List<Size> supported = Arrays.asList(sizes);
+            for (Size candidate : new Size[] {new Size(1280, 720), new Size(640, 480), new Size(1920, 1080)})
+                if (supported.contains(candidate)) return candidate;
+            for (Size mode : sizes)
+                if (mode.getWidth() >= 320 && mode.getWidth() <= 1920 && mode.getHeight() >= 240 &&
+                    mode.getHeight() <= 1080 && mode.getWidth() % 2 == 0 && mode.getHeight() % 2 == 0) return mode;
+        }
+        throw new IllegalArgumentException("Camera2 no ofrece un modo YUV apto para OpenVINS.");
+    }
+
+    private boolean supportsManualFocus() {
+        int[] modes = characteristics.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES);
+        return modes != null && Arrays.stream(modes).anyMatch(mode -> mode == CaptureRequest.CONTROL_AF_MODE_OFF) &&
+            characteristics.getAvailableCaptureRequestKeys().contains(CaptureRequest.LENS_FOCUS_DISTANCE);
     }
 
     @SuppressLint("MissingPermission")
@@ -327,7 +412,7 @@ public final class TrackingService extends Service implements SensorEventListene
                     device.close();
                     if (stopping) return;
                     if ((code == ERROR_CAMERA_IN_USE || code == ERROR_MAX_CAMERAS_IN_USE) && ++attempts < 5) {
-                        status = "Esperando a que el navegador libere la cámara…";
+                        status = "Esperando a que la otra aplicación libere la cámara…";
                         handler.postDelayed(TrackingService.this::openCamera, 500);
                     } else abort("Camera2 no pudo abrir la cámara: " + code);
                 }
@@ -345,6 +430,13 @@ public final class TrackingService extends Service implements SensorEventListene
             int[] stabilization = characteristics.get(CameraCharacteristics.LENS_INFO_AVAILABLE_OPTICAL_STABILIZATION);
             if (stabilization != null && Arrays.stream(stabilization).anyMatch(mode -> mode == CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF))
                 request.set(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE_OFF);
+            if (manualFocus >= 0) {
+                Float nearest = characteristics.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);
+                if (!supportsManualFocus() || nearest == null || manualFocus > nearest)
+                    throw new IllegalArgumentException("La cámara no admite el enfoque fijo del perfil.");
+                request.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF);
+                request.set(CaptureRequest.LENS_FOCUS_DISTANCE, manualFocus);
+            }
             Range<Integer>[] ranges = characteristics.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
             Range<Integer> target = null;
             int best = Integer.MAX_VALUE;
@@ -358,7 +450,7 @@ public final class TrackingService extends Service implements SensorEventListene
                 @Override public void onConfigured(CameraCaptureSession session) {
                     if (stopping) { session.close(); return; }
                     capture = session;
-                    try { session.setRepeatingRequest(request.build(), null, handler); }
+                    try { session.setRepeatingRequest(request.build(), calibrationMode ? calibrationMetadata : null, handler); }
                     catch (Exception error) { abort("No se pudo iniciar la captura: " + error.getMessage()); }
                 }
                 @Override public void onConfigureFailed(CameraCaptureSession session) {
@@ -371,10 +463,33 @@ public final class TrackingService extends Service implements SensorEventListene
         }
     }
 
+    private final CameraCaptureSession.CaptureCallback calibrationMetadata = new CameraCaptureSession.CaptureCallback() {
+        @Override public void onCaptureCompleted(CameraCaptureSession session, CaptureRequest request, TotalCaptureResult result) {
+            if (stopping || savingCalibration) return;
+            Integer ois = result.get(CaptureResult.LENS_OPTICAL_STABILIZATION_MODE);
+            Integer eis = result.get(CaptureResult.CONTROL_VIDEO_STABILIZATION_MODE);
+            if ((ois != null && ois != CaptureResult.LENS_OPTICAL_STABILIZATION_MODE_OFF) ||
+                (eis != null && eis != CaptureResult.CONTROL_VIDEO_STABILIZATION_MODE_OFF)) {
+                abort("La cámara mantuvo la estabilización activa. Revisa el ID de cámara.");
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= 29) {
+                String physicalId = result.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID);
+                if (physicalId != null) activePhysicalIds.add(physicalId);
+            }
+            if (activePhysicalIds.size() > 1) {
+                abort("La cámara cambió de lente durante la captura. Selecciona una sola lente.");
+                return;
+            }
+            calibration.metadata(result);
+        }
+    };
+
     private void acceptImage(ImageReader source) {
         if (stopping) return;
-        try (Image image = source.acquireLatestImage()) {
+        try (Image image = calibrationMode ? source.acquireNextImage() : source.acquireLatestImage()) {
             if (image == null) return;
+            if (calibrationMode && savingCalibration) return;
             long timestamp = image.getTimestamp();
             long age = SystemClock.elapsedRealtimeNanos() - timestamp;
             if (age < -5_000_000L || age > MAX_AGE_NS) return;
@@ -385,6 +500,11 @@ public final class TrackingService extends Service implements SensorEventListene
             byte[] pixels = new byte[color ? lumaLength * 3 / 2 : lumaLength];
             Image.Plane[] planes = image.getPlanes();
             copyPlane(planes[0], width, height, pixels, 0, 1);
+            if (calibrationMode) {
+                calibration.image(timestamp, pixels);
+                showCalibrationProgress(timestamp, pixels);
+                return;
+            }
             if (color) {
                 copyPlane(planes[2], width / 2, height / 2, pixels, lumaLength, 2);
                 copyPlane(planes[1], width / 2, height / 2, pixels, lumaLength + 1, 2);
@@ -397,6 +517,61 @@ public final class TrackingService extends Service implements SensorEventListene
         } catch (RuntimeException error) {
             abort("Fotograma Camera2: " + error.getMessage());
         }
+    }
+
+    private void showCalibrationProgress(long timestamp, byte[] pixels) {
+        if (timestamp - lastPreview >= 250_000_000L) {
+            lastPreview = timestamp;
+            int step = Math.max(1, (width + 319) / 320);
+            int previewWidth = width / step, previewHeight = height / step;
+            int[] colors = new int[previewWidth * previewHeight];
+            for (int y = 0; y < previewHeight; y++) for (int x = 0; x < previewWidth; x++) {
+                int grey = pixels[y * step * width + x * step] & 255;
+                colors[y * previewWidth + x] = 0xff000000 | (grey * 0x010101);
+            }
+            Bitmap raw = Bitmap.createBitmap(colors, previewWidth, previewHeight, Bitmap.Config.ARGB_8888);
+            Display display = getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
+            int rotation = display == null ? 0 : display.getRotation() * 90;
+            Matrix upright = new Matrix();
+            upright.setRotate(sensorOrientation - rotation);
+            calibrationPreview = Bitmap.createBitmap(raw, 0, 0, previewWidth, previewHeight, upright, false);
+        }
+        if (calibration.frameCount() == 0) return;
+        if (calibrationDeadline == 0) {
+            calibrationDeadline = SystemClock.elapsedRealtimeNanos() + CALIBRATION_SECONDS * 1_000_000_000L;
+            handler.postDelayed(this::finishCalibration, CALIBRATION_SECONDS * 1000L);
+        }
+        if (timestamp - lastCalibrationStatus >= 450_000_000L) {
+            lastCalibrationStatus = timestamp;
+            long seconds = Math.max(0, (calibrationDeadline - SystemClock.elapsedRealtimeNanos() + 999_999_999L) / 1_000_000_000L);
+            status = String.format(Locale.ROOT, "Grabando calibración · %d s · %d×%d · %d fotogramas",
+                seconds, width, height, calibration.frameCount());
+        }
+    }
+
+    private void finishCalibration() {
+        if (stopping || savingCalibration) return;
+        if (calibration == null) { abort("La captura se detuvo antes de que la cámara estuviera lista."); return; }
+        savingCalibration = true;
+        status = "Guardando el ZIP de calibración…";
+        // Keep accepting raw IMU events while the last exposure gets behind both sensor streams.
+        handler.postDelayed(() -> {
+            if (stopping) return;
+            try {
+                calibrationSession.put("activePhysicalIds", new JSONArray(activePhysicalIds));
+            } catch (Exception error) {
+                abort("No se pudo registrar la lente de calibración.");
+                return;
+            }
+            calibration.finish(true, error -> {
+                if (error != null) abort("Grabación de calibración: " + error);
+                else {
+                    preserveStatus = true;
+                    status = "Captura guardada. Ya puedes guardar una copia del ZIP.";
+                    stopSelf();
+                }
+            });
+        }, 200);
     }
 
     private static void copyPlane(Image.Plane plane, int width, int height, byte[] target, int base, int step) {
@@ -421,8 +596,13 @@ public final class TrackingService extends Service implements SensorEventListene
         if (stopping) return;
         float x = event.values[0], y = event.values[1], z = event.values[2];
         if (!Float.isFinite(x) || !Float.isFinite(y) || !Float.isFinite(z)) return;
+        boolean isGyroscope = event.sensor.getType() == Sensor.TYPE_GYROSCOPE;
+        if (calibrationMode) {
+            calibration.sample(isGyroscope, event.timestamp, x, y, z);
+            return;
+        }
         Motion value = new Motion(event.timestamp, x, y, z);
-        if (event.sensor.getType() == Sensor.TYPE_GYROSCOPE) {
+        if (isGyroscope) {
             if (value.time() <= lastGyro) return;
             lastGyro = value.time();
             gyro.add(value);
@@ -457,7 +637,7 @@ public final class TrackingService extends Service implements SensorEventListene
 
     private void abort(String message) {
         stopping = true;
-        failed = true;
+        preserveStatus = true;
         status = message;
         stopSelf();
     }
@@ -467,6 +647,7 @@ public final class TrackingService extends Service implements SensorEventListene
         synchronized (queue) { queue.notifyAll(); }
         if (wake != null && wake.isHeld()) wake.release();
         if (handler != null) handler.post(() -> {
+            if (calibration != null) calibration.finish(false, ignored -> {});
             if (sensors != null) sensors.unregisterListener(this);
             if (capture != null) capture.close();
             if (camera != null) camera.close();
@@ -478,7 +659,11 @@ public final class TrackingService extends Service implements SensorEventListene
             }
             cameraThread.quitSafely();
         });
-        if (!failed) status = "Seguimiento detenido.";
+        if (calibrationMode) {
+            calibrating = false;
+            calibrationPreview = null;
+        } else trackingActive = false;
+        if (!preserveStatus) status = "Seguimiento detenido.";
         super.onDestroy();
     }
 }

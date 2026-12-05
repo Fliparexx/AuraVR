@@ -11,6 +11,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -22,9 +23,13 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.provider.DocumentsContract;
 import android.text.InputType;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -38,12 +43,15 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
 public final class MainActivity extends Activity {
     private static final String[] PROFILE = {"kalibr_imucam_chain.yaml", "kalibr_imu_chain.yaml"};
     private static final int CAMERA_PERMISSION = 110;
+    private static final int CAPTURE_CAMERA_PERMISSION = 111;
+    private static final int SAVE_CALIBRATION = 210;
     private static final int BACKGROUND = 0xff090f1d;
     private static final int SURFACE = 0xff111a2d;
     private static final int INPUT = 0xff0b1324;
@@ -72,6 +80,17 @@ public final class MainActivity extends Activity {
     private Button calibrationToggle;
     private LinearLayout calibration;
     private String lastStatus;
+    private AlertDialog captureDialog;
+    private ImageView capturePreview;
+    private TextView captureStatus;
+    private TextView captureFeedback;
+    private Button startCaptureButton;
+    private Button finishCaptureButton;
+    private Button saveCaptureButton;
+    private Bitmap displayedPreview;
+    private long captureStartRequestedAt;
+    private boolean captureFinishRequested;
+    private boolean exportingCapture;
 
     @Override public void onCreate(Bundle state) {
         setTheme(R.style.Theme_AuraVr);
@@ -95,6 +114,7 @@ public final class MainActivity extends Activity {
         addConnectionCard(form, settings);
         addTrackingCard(form, settings, state);
         if (state == null) acceptPairingIntent(getIntent());
+        if (state != null && state.getBoolean("captureOpen")) showCalibrationCapture();
     }
 
     private void addViewerCard(LinearLayout form) {
@@ -157,11 +177,16 @@ public final class MainActivity extends Activity {
         button(tracking, "Iniciar seguimiento", false, 10, this::start);
         button(tracking, "Detener seguimiento", false, 6, () -> {
             trackingFeedback.setVisibility(View.GONE);
+            if (TrackingService.calibrating) {
+                showFeedback(trackingFeedback, "Termina la grabación desde Grabar calibración de cámara.");
+                return;
+            }
             stopService(new Intent(this, TrackingService.class));
         });
         hands = toggle(tracking, "Compartir cámara con los mandos", settings.getBoolean("hands", false), 8);
         hands.setId(R.id.auravr_share_hands);
         button(tracking, getString(R.string.imu_guide_title), false, 8, this::showImuGuide);
+        button(tracking, "Grabar calibración de cámara", false, 8, this::showCalibrationCapture);
         calibrationToggle = button(tracking, "", false, 8, () -> setCalibrationOpen(calibration.getVisibility() != View.VISIBLE));
         calibration = column();
         append(tracking, calibration, 8);
@@ -258,8 +283,154 @@ public final class MainActivity extends Activity {
         label(content, getString(explanation), 15, MUTED, false, 4);
     }
 
+    private void showCalibrationCapture() {
+        if (captureDialog != null) return;
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout content = column();
+        content.setPadding(dp(20), dp(8), dp(20), dp(12));
+        scroll.addView(content);
+        label(content, "Muestra el patrón de calibración con el zoom fijo. Mide de borde a borde un cuadrado negro y anota su ancho.", 14, TEXT, false, 0);
+        label(content, "Durante la grabación, gira e inclina el teléfono y cambia la distancia despacio. Mantén el patrón dentro de la vista previa.", 14, MUTED, false, 8);
+
+        capturePreview = new ImageView(this);
+        capturePreview.setContentDescription("Vista previa del patrón");
+        capturePreview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        capturePreview.setBackground(surface(INPUT, 10, BORDER));
+        LinearLayout.LayoutParams previewSize = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(160));
+        previewSize.topMargin = dp(12);
+        content.addView(capturePreview, previewSize);
+        captureStatus = label(content, "", 14, MUTED, false, 10);
+        captureFeedback = label(content, "", 13, ALERT, false, 6);
+        captureFeedback.setVisibility(View.GONE);
+        captureFeedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+
+        startCaptureButton = button(content, "Iniciar grabación", true, 10, this::startCalibrationCapture);
+        finishCaptureButton = button(content, "Terminar grabación", true, 10, this::finishCalibrationCapture);
+        saveCaptureButton = button(content, "Guardar ZIP", false, 6, this::chooseCalibrationDestination);
+        captureDialog = new AlertDialog.Builder(this).setTitle("Calibración cámara–IMU").setView(scroll)
+            .setPositiveButton("Cerrar", null).create();
+        captureDialog.setOnDismissListener(dialog -> {
+            captureDialog = null;
+            capturePreview = null;
+            displayedPreview = null;
+        });
+        captureDialog.show();
+        captureDialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        refreshCalibrationCapture(TrackingService.status);
+    }
+
+    private void startCalibrationCapture() {
+        captureFeedback.setVisibility(View.GONE);
+        if (TrackingService.trackingActive) {
+            showFeedback(captureFeedback, "Detén el seguimiento 6DoF antes de abrir la cámara para calibrar.");
+            return;
+        }
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(Build.VERSION.SDK_INT >= 33
+                ? new String[] {Manifest.permission.CAMERA, Manifest.permission.POST_NOTIFICATIONS}
+                : new String[] {Manifest.permission.CAMERA}, CAPTURE_CAMERA_PERMISSION);
+            return;
+        }
+        try {
+            int rate = readInt(fps, 15, 60);
+            String camera = cameraId.getText().toString().trim();
+            if (camera.isEmpty()) throw new IllegalArgumentException("Indica el ID de la cámara en Calibración y cámara.");
+            startForegroundService(new Intent(this, TrackingService.class).setAction(TrackingService.ACTION_CALIBRATE)
+                .putExtra("camera", camera).putExtra("fps", rate));
+            captureStartRequestedAt = SystemClock.uptimeMillis();
+            captureFinishRequested = false;
+            refreshCalibrationCapture(TrackingService.status);
+        } catch (NumberFormatException error) {
+            showFeedback(captureFeedback, "Indica los FPS de cámara en Calibración y cámara.");
+        } catch (RuntimeException error) {
+            showFeedback(captureFeedback, error.getMessage());
+        }
+    }
+
+    private void finishCalibrationCapture() {
+        if (!TrackingService.calibrating) return;
+        try {
+            startService(new Intent(this, TrackingService.class).setAction(TrackingService.ACTION_FINISH_CALIBRATION));
+            captureFinishRequested = true;
+            refreshCalibrationCapture(TrackingService.status);
+        } catch (RuntimeException error) {
+            showFeedback(captureFeedback, error.getMessage());
+        }
+    }
+
+    private void refreshCalibrationCapture(String message) {
+        boolean recording = TrackingService.calibrating;
+        int keepScreenOn = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
+        if (((getWindow().getAttributes().flags & keepScreenOn) != 0) != recording) {
+            if (recording) getWindow().addFlags(keepScreenOn);
+            else getWindow().clearFlags(keepScreenOn);
+        }
+        if (captureDialog == null) return;
+        boolean starting = !recording && captureStartRequestedAt != 0 && SystemClock.uptimeMillis() - captureStartRequestedAt < 1500;
+        if (recording) captureStartRequestedAt = 0;
+        else if (!starting) captureFinishRequested = false;
+        boolean lastCaptureSaved = TrackingService.calibrationArchive(this).isFile();
+        String displayStatus = starting ? "Abriendo la cámara…" : message;
+        if (TrackingService.trackingActive) displayStatus = "Detén el seguimiento 6DoF para grabar.";
+        if (!TextUtils.equals(captureStatus.getText(), displayStatus)) captureStatus.setText(displayStatus);
+        startCaptureButton.setVisibility(recording ? View.GONE : View.VISIBLE);
+        startCaptureButton.setEnabled(!starting && !exportingCapture);
+        finishCaptureButton.setVisibility(recording ? View.VISIBLE : View.GONE);
+        finishCaptureButton.setEnabled(!captureFinishRequested);
+        boolean canSave = !recording && !starting && lastCaptureSaved && !exportingCapture;
+        saveCaptureButton.setEnabled(canSave);
+        saveCaptureButton.setAlpha(canSave ? 1f : 0.55f);
+        saveCaptureButton.setText(exportingCapture ? "Guardando…" : "Guardar ZIP");
+        Bitmap latest = TrackingService.calibrationPreview;
+        if (latest != displayedPreview) {
+            capturePreview.setImageBitmap(latest);
+            displayedPreview = latest;
+        }
+    }
+
+    private void chooseCalibrationDestination() {
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/zip")
+                .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+                .putExtra(Intent.EXTRA_TITLE, "AuraVR-calibracion.zip"), SAVE_CALIBRATION);
+        } catch (RuntimeException error) {
+            showFeedback(captureFeedback, error.getMessage());
+        }
+    }
+
+    private void exportCalibration(Uri destination) {
+        File source = TrackingService.calibrationArchive(this);
+        if (!source.isFile()) {
+            Toast.makeText(this, "No hay una grabación completa para guardar.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        exportingCapture = true;
+        refreshCalibrationCapture(TrackingService.status);
+        Context context = getApplicationContext();
+        new Thread(() -> {
+            String result;
+            try (OutputStream output = context.getContentResolver().openOutputStream(destination, "w")) {
+                if (output == null) throw new IOException("No se pudo abrir el destino.");
+                Files.copy(source.toPath(), output);
+                result = "ZIP guardado.";
+            } catch (IOException | RuntimeException error) {
+                try { DocumentsContract.deleteDocument(context.getContentResolver(), destination); }
+                catch (IOException | RuntimeException ignored) { }
+                result = "No se pudo guardar el ZIP. Puedes volver a intentarlo.";
+            }
+            String feedback = result;
+            handler.post(() -> {
+                exportingCapture = false;
+                if (!isDestroyed()) refreshCalibrationCapture(TrackingService.status);
+                Toast.makeText(context, feedback, Toast.LENGTH_LONG).show();
+            });
+        }, "AuravrCalibrationExport").start();
+    }
+
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putBoolean("calibrationOpen", calibration.getVisibility() == View.VISIBLE);
+        state.putBoolean("captureOpen", captureDialog != null);
         super.onSaveInstanceState(state);
     }
 
@@ -332,6 +503,11 @@ public final class MainActivity extends Activity {
         super.onPause();
     }
 
+    @Override protected void onDestroy() {
+        if (captureDialog != null) captureDialog.dismiss();
+        super.onDestroy();
+    }
+
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
             String message = TrackingService.status;
@@ -340,12 +516,17 @@ public final class MainActivity extends Activity {
                 status.setTextColor(message.startsWith("6DoF activo") ? ACCENT : MUTED);
                 lastStatus = message;
             }
+            refreshCalibrationCapture(message);
             handler.postDelayed(this, 350);
         }
     };
 
     private void start() {
         trackingFeedback.setVisibility(View.GONE);
+        if (TrackingService.calibrating) {
+            showFeedback(trackingFeedback, "Termina la grabación de calibración para iniciar el seguimiento.");
+            return;
+        }
         if (!hasProfile(0) || !hasProfile(1)) {
             setCalibrationOpen(true);
             showImuGuide();
@@ -392,6 +573,10 @@ public final class MainActivity extends Activity {
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(request, permissions, results);
         if (request == CAMERA_PERMISSION && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) start();
+        if (request == CAPTURE_CAMERA_PERMISSION && captureDialog != null) {
+            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) startCalibrationCapture();
+            else showFeedback(captureFeedback, "Permite el acceso a la cámara para hacer la grabación.");
+        }
     }
 
     private void importFile(int index) {
@@ -401,6 +586,10 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == SAVE_CALIBRATION) {
+            if (result == RESULT_OK && data != null && data.getData() != null) exportCalibration(data.getData());
+            return;
+        }
         if (request < 200 || request >= 200 + PROFILE.length || result != RESULT_OK || data == null || data.getData() == null) return;
         String name = PROFILE[request - 200];
         try (InputStream input = getContentResolver().openInputStream(data.getData());

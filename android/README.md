@@ -25,3 +25,17 @@ Puedes usar **Cable USB (ADB)** de forma opcional. Activa el túnel en Windows y
 Por Wi-Fi, repite el emparejamiento con el QR actual después de reiniciar el servidor. AuraVR VIO comprueba la huella del certificado de Windows incluida en el enlace. El certificado local que muestra Chrome pertenece a la conexión habitual del visor web.
 
 La calibración cámara–IMU es un paso previo y distinto de medir el montaje. El seguimiento durante el juego usa rasgos naturales. La adquisición inicial, la deriva y la temperatura deben medirse en el POCO con la calibración real. Consulta la [prueba física de cabeza, manos y vídeo](../docs/seguimiento-6dof.md).
+
+## Grabar para calibrar la cámara y la IMU
+
+En **Seguimiento 6DoF → Grabar calibración de cámara**, deja la cámara trasera y los FPS que quieras mantener en el perfil. Con el patrón fijo y bien iluminado, pulsa **Iniciar grabación**. Cuando aparezca la vista previa, inclina y gira el teléfono sobre los tres ejes, muévelo a los lados y cambia la distancia. Mantén el patrón nítido en la imagen y anota cuánto mide de borde a borde un cuadrado negro. La captura dura como máximo 75 segundos. Pulsa **Guardar ZIP** y elige una carpeta local. La captura funciona sin PC conectada y se guarda en el teléfono hasta que el usuario exporte una copia.
+
+El grabador usa la misma sesión `TEMPLATE_PREVIEW`, formato `YUV_420_888`, reloj `REALTIME` y configuración de estabilización del seguimiento. Prefiere 1280×720 y registra la resolución elegida. Guarda JPEG de la imagen en grises, los resultados de Camera2 emparejados por marca de tiempo y ambos flujos IMU sin interpolar. Si el dispositivo admite enfoque fijo, `requestedFocusDistance` contiene el valor que debe copiarse a `cam0.auravr_focus_distance` en el perfil final de AuraVR. Usa también el ID, la resolución y los FPS de la sesión al configurar el seguimiento. Los perfiles previos pueden omitir el ajuste de enfoque.
+
+Para revisar el ZIP en el PC y preparar las entradas para Kalibr, ejecuta:
+
+```powershell
+python android/tools/calibration_capture.py AuraVR-calibracion.zip --kalibr build/calibracion-cam-imu
+```
+
+El validador muestra la cobertura de ambos sensores y los cambios que haya reportado Camera2. La exportación conserva las marcas de tiempo del hardware. Todavía se debe ajustar y validar el perfil con la medida real del patrón. Para caracterizar la deriva de la IMU en reposo se necesita una medición aparte, con el teléfono quieto. Guarda localmente las capturas, que pueden mostrar el entorno del usuario.

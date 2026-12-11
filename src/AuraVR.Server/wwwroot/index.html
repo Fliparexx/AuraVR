@@ -90,6 +90,17 @@
         <p id="lensStatus" class="status-line" role="status"></p>
         <label><input id="swapHands" type="checkbox" /> Intercambiar manos izquierda y derecha</label>
         <p id="handStatus" class="status-line" role="status">Activa Permitir mandos por cámara en AuraVR para Windows.</p>
+        <details id="handTrial">
+          <summary>Diagnóstico de manos</summary>
+          <p id="handTrialStats" class="status-line"></p>
+          <label for="handTrialSide">Mano que quieres medir</label>
+          <select id="handTrialSide"><option>Izquierda</option><option>Derecha</option></select>
+          <p>Para probar el regreso, saca la mano, pulsa el botón y vuelve a mostrarla. El tiempo empieza al pulsar. Para medir la variación de profundidad, mantén la mano quieta.</p>
+          <button id="handTrial-regreso" class="sec-btn" type="button">Marcar regreso</button>
+          <button id="handTrial-profundidad" class="sec-btn" type="button">Medir profundidad (2 s)</button>
+          <p id="handTrialHint" class="status-line" role="status"></p>
+          <pre id="handTrialLog" style="white-space:pre-wrap;max-height:10rem;overflow:auto"></pre>
+        </details>
         <ul class="gesture-help">
           <li>Une el pulgar con el índice para el gatillo, con el medio para X/A o con el anular para Y/B.</li>
           <li>Cierra el medio, el anular y el meñique para agarrar.</li>
@@ -103,7 +114,7 @@
     </div>
   </div>
 
-  <script src="/hand-camera.js?v=14"></script>
-  <script type="module" src="/app.js?v=19"></script>
+  <script src="/hand-camera.js?v=15"></script>
+  <script type="module" src="/app.js?v=20"></script>
 </body>
 </html>

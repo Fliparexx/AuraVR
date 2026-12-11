@@ -3,12 +3,9 @@ package com.auravr.vio;
 
 import android.Manifest;
 import android.app.Activity;
-import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
-import android.net.http.SslCertificate;
-import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -18,7 +15,6 @@ import android.view.WindowInsetsController;
 import android.webkit.CookieManager;
 import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
-import android.webkit.SslErrorHandler;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -34,14 +30,15 @@ import android.widget.TextView;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
-import java.security.cert.CertificateFactory;
-import java.security.cert.X509Certificate;
 import java.util.Arrays;
 import java.util.concurrent.TimeUnit;
 import javax.net.ssl.SSLException;
+import androidx.webkit.WebViewFeature;
+import org.json.JSONObject;
+import org.json.JSONException;
+import okhttp3.OkHttpClient;
 import okhttp3.Call;
 import okhttp3.Callback;
-import okhttp3.Request;
 import okhttp3.Response;
 
 public final class ViewerActivity extends Activity {
@@ -54,11 +51,10 @@ public final class ViewerActivity extends Activity {
     private TextView message;
     private ProgressBar progress;
     private Button retry;
-    private Button browser;
     private VioConnection connection;
-    private Uri origin;
     private Call probe;
-    private X509Certificate verifiedLeaf;
+    private OkHttpClient network;
+    private ViewerTransport transport;
     private PermissionRequest cameraRequest;
     private View fullscreenView;
     private WebChromeClient.CustomViewCallback fullscreenCallback;
@@ -73,22 +69,11 @@ public final class ViewerActivity extends Activity {
         createMessagePanel();
         hideSystemBars();
         try {
-            connection = parseLink(getIntent().getStringExtra(EXTRA_VIEWER_LINK));
-            origin = Uri.parse(connection.server());
+            connection = VioConnection.parse(getIntent().getStringExtra(EXTRA_VIEWER_LINK));
             connect();
         } catch (IllegalArgumentException error) {
             showError(error.getMessage());
         }
-    }
-
-    private static VioConnection parseLink(String link) {
-        if (link == null) throw new IllegalArgumentException("Vincula AuraVR con la PC para abrir el visor.");
-        Uri uri = Uri.parse(link);
-        if ("http".equals(uri.getScheme()) && "127.0.0.1".equals(uri.getHost()) && uri.getPort() >= 1 &&
-            uri.getPort() <= 65535 && uri.getUserInfo() == null && "/".equals(uri.getPath()) &&
-            uri.getEncodedQuery() == null && uri.getEncodedFragment() == null)
-            return VioConnection.usb(uri.getPort());
-        return VioConnection.parse(link);
     }
 
     private void createMessagePanel() {
@@ -111,7 +96,6 @@ public final class ViewerActivity extends Activity {
         actions.setGravity(Gravity.CENTER);
         messagePanel.addView(actions);
         retry = addButton(actions, "Reintentar", this::connect);
-        browser = addButton(actions, "Abrir en navegador", this::openBrowser);
         addButton(actions, "Volver", this::finish);
     }
 
@@ -129,20 +113,18 @@ public final class ViewerActivity extends Activity {
         if (probe != null) probe.cancel();
         if (viewer != null) {
             viewer.stopLoading();
-            viewer.clearSslPreferences();
+            if (transport != null) transport.close();
         }
-        verifiedLeaf = null;
         failed = false;
         messagePanel.setVisibility(View.VISIBLE);
         message.setText(connection.wireless() ? "Conectando con AuraVR por Wi-Fi…" : "Conectando con AuraVR por USB…");
         progress.setVisibility(View.VISIBLE);
         retry.setVisibility(View.GONE);
-        browser.setVisibility(View.GONE);
         try {
-            // Verify the saved QR pin and host before the WebView executes any remote content.
-            var network = connection.createClient().newBuilder().callTimeout(6, TimeUnit.SECONDS).build();
-            Request request = new Request.Builder().url(connection.server() + "/api/info").build();
-            probe = network.newCall(request);
+            // Check the paired server before opening the bundled viewer.
+            if (network == null) network = connection.createClient();
+            probe = network.newCall(connection.infoRequest());
+            probe.timeout().timeout(6, TimeUnit.SECONDS);
             probe.enqueue(new Callback() {
                 @Override public void onFailure(Call call, IOException error) {
                     String detail = error instanceof SSLException ? "El certificado cambió. Vincula el QR actual de la PC." :
@@ -152,24 +134,25 @@ public final class ViewerActivity extends Activity {
 
                 @Override public void onResponse(Call call, Response response) {
                     try (response) {
-                        var handshake = response.handshake();
-                        X509Certificate leaf = handshake != null && !handshake.peerCertificates().isEmpty() &&
-                            handshake.peerCertificates().get(0) instanceof X509Certificate x509 ? x509 : null;
-                        boolean usable = response.isSuccessful() && (!connection.wireless() || leaf != null);
+                        boolean usable = isServerInfo(response);
+                        int code = response.code();
                         runOnUiThread(() -> {
                             if (!isCurrent(call)) return;
                             if (!usable) {
-                                showError("Esta dirección no respondió como un servidor AuraVR.");
+                                showError(code == 403 ? "El enlace caducó. Vuelve y escanea el QR actual de la PC." :
+                                    "Esta dirección no respondió como un servidor AuraVR. Comprueba la red elegida en Windows.");
                                 return;
                             }
-                            verifiedLeaf = leaf;
                             try {
+                                if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
+                                    !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_ARRAY_BUFFER)) {
+                                    showError("Actualiza Android System WebView desde Google Play y vuelve a abrir el visor.");
+                                    return;
+                                }
                                 if (viewer == null) createViewer();
-                                var link = Uri.parse(connection.viewerUrl()).buildUpon()
-                                    .appendQueryParameter("auravrViewer", "1").build();
-                                viewer.loadUrl(link.toString());
+                                viewer.loadUrl(ViewerTransport.ORIGIN + "/?auravrViewer=1");
                             } catch (RuntimeException error) {
-                                showError("Android WebView no está disponible. Abre el visor en el navegador.");
+                                showError("Actualiza Android System WebView desde Google Play y vuelve a abrir el visor.");
                             }
                         });
                     }
@@ -178,6 +161,14 @@ public final class ViewerActivity extends Activity {
         } catch (GeneralSecurityException error) {
             showError("No se pudo comprobar el certificado de AuraVR.");
         }
+    }
+
+    private static boolean isServerInfo(Response response) {
+        if (!response.isSuccessful() || response.body() == null) return false;
+        try {
+            JSONObject info = new JSONObject(response.peekBody(4096).string());
+            return info.optInt("width") > 0 && info.optInt("height") > 0 && info.optInt("fps") > 0;
+        } catch (JSONException | IOException error) { return false; }
     }
 
     private boolean isCurrent(Call call) {
@@ -199,63 +190,34 @@ public final class ViewerActivity extends Activity {
         CookieManager.getInstance().setAcceptThirdPartyCookies(viewer, false);
         viewer.setWebViewClient(new ViewerClient());
         viewer.setWebChromeClient(new ViewerChrome());
+        transport = new ViewerTransport(viewer, network, connection);
         root.addView(viewer, 0, new FrameLayout.LayoutParams(-1, -1));
     }
 
-    private boolean sameOrigin(Uri candidate, boolean allowWebSocket) {
-        String scheme = candidate.getScheme();
-        if (allowWebSocket && "wss".equals(scheme)) scheme = "https";
-        int port = candidate.getPort();
-        if (port == -1) port = "https".equals(scheme) ? 443 : 80;
-        return origin.getScheme().equals(scheme) && origin.getHost().equals(candidate.getHost()) &&
-            origin.getPort() == port && candidate.getUserInfo() == null;
-    }
-
-    private boolean isPinnedCertificate(SslError error) {
-        // Only the untrusted local issuer may be replaced by a QR-authenticated leaf.
-        if (verifiedLeaf == null || error.getCertificate() == null || error.getUrl() == null ||
-            error.getPrimaryError() != SslError.SSL_UNTRUSTED || !sameOrigin(Uri.parse(error.getUrl()), true))
-            return false;
-        try {
-            SslCertificate presented = error.getCertificate();
-            X509Certificate actual;
-            if (Build.VERSION.SDK_INT >= 29) actual = presented.getX509Certificate();
-            else {
-                Bundle saved = SslCertificate.saveState(presented);
-                byte[] der = saved == null ? null : saved.getByteArray("x509-certificate");
-                if (der == null) return false;
-                actual = (X509Certificate) CertificateFactory.getInstance("X.509")
-                    .generateCertificate(new ByteArrayInputStream(der));
-            }
-            if (actual == null) return false;
-            actual.checkValidity();
-            // The same leaf already passed OkHttp's IP SAN verification for this host.
-            return verifiedLeaf.equals(actual);
-        } catch (GeneralSecurityException errorReadingCertificate) {
-            return false;
-        }
+    private static boolean viewerOrigin(Uri uri) {
+        return "https".equals(uri.getScheme()) && "visor.auravr.invalid".equals(uri.getEncodedAuthority());
     }
 
     private final class ViewerClient extends WebViewClient {
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-            return !sameOrigin(request.getUrl(), false);
+            return true; // Navigation belongs to the app. Keep the bridge on the bundled viewer.
         }
 
         @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             Uri url = request.getUrl();
-            String scheme = url.getScheme();
-            if (("http".equals(scheme) || "https".equals(scheme)) && !sameOrigin(url, false))
-                return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
-            return null;
-        }
-
-        @Override public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
-            if (isPinnedCertificate(error)) {
-                handler.proceed();
-            } else {
-                handler.cancel();
-                showError("No coincide el certificado del visor. Vincula el QR actual de AuraVR.");
+            String path = url.getEncodedPath();
+            if (viewerOrigin(url) && "GET".equals(request.getMethod()) && path != null &&
+                path.matches("/[a-zA-Z0-9_./-]*") && !path.contains("..")) {
+                String file = path.equals("/") ? "/index.html" : path;
+                String mime = file.endsWith(".js") || file.endsWith(".mjs") ? "text/javascript" :
+                    file.endsWith(".wasm") ? "application/wasm" : file.endsWith(".css") ? "text/css" :
+                    file.endsWith(".html") ? "text/html" : file.endsWith(".json") ? "application/json" : "application/octet-stream";
+                try {
+                    return new WebResourceResponse(mime, mime.startsWith("text/") ? "UTF-8" : null,
+                        getAssets().open("viewer" + file));
+                } catch (IOException ignored) { }
             }
+            return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, new ByteArrayInputStream(new byte[0]));
         }
 
         @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
@@ -267,22 +229,23 @@ public final class ViewerActivity extends Activity {
         }
 
         @Override public void onPageCommitVisible(WebView view, String url) {
-            if (!failed && sameOrigin(Uri.parse(url), false)) messagePanel.setVisibility(View.GONE);
+            if (!failed && viewerOrigin(Uri.parse(url))) messagePanel.setVisibility(View.GONE);
         }
 
         @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail details) {
             exitFullscreen();
+            transport.close();
             root.removeView(view);
             view.destroy();
             viewer = null;
-            showError("Android WebView dejó de responder. Reintenta o abre el visor en el navegador.");
+            showError("Android WebView dejó de responder. Pulsa Reintentar.");
             return true;
         }
     }
 
     private final class ViewerChrome extends WebChromeClient {
         @Override public void onPermissionRequest(PermissionRequest request) {
-            if (!sameOrigin(request.getOrigin(), false) ||
+            if (!viewerOrigin(request.getOrigin()) ||
                 !Arrays.asList(request.getResources()).contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) {
                 request.deny();
                 return;
@@ -342,12 +305,6 @@ public final class ViewerActivity extends Activity {
         messagePanel.setVisibility(View.VISIBLE);
         progress.setVisibility(View.GONE);
         retry.setVisibility(connection == null ? View.GONE : View.VISIBLE);
-        browser.setVisibility(connection == null ? View.GONE : View.VISIBLE);
-    }
-
-    private void openBrowser() {
-        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(connection.viewerUrl()))); }
-        catch (RuntimeException error) { message.setText("Android no encontró un navegador para abrir el visor."); }
     }
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
@@ -385,6 +342,8 @@ public final class ViewerActivity extends Activity {
 
     @Override protected void onDestroy() {
         if (probe != null) probe.cancel();
+        if (transport != null) transport.close();
+        if (network != null) network.connectionPool().evictAll();
         if (cameraRequest != null) cameraRequest.deny();
         cameraRequest = null;
         exitFullscreen();

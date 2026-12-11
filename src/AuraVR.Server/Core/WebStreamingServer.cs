@@ -89,6 +89,7 @@ public partial class WebStreamingServer : IDisposable
         public bool IsLocal { get; }
         public bool UsesHttps { get; }
         public volatile bool VioPaired;
+        public bool DetectionFrames;
         public volatile bool SupportsWebCodecs = true;
         private const int MaxPendingH264Frames = 3;
         private readonly Queue<byte[]> _pendingVideo = new(MaxPendingH264Frames);
@@ -287,13 +288,14 @@ public partial class WebStreamingServer : IDisposable
             await ctx.Response.SendFileAsync(cerPath);
         });
 
-        _app.MapGet("/api/info", () => Results.Json(new
+        _app.MapGet("/api/info", (HttpContext context) =>
         {
-            width = _config.TargetWidth,
-            height = _config.TargetHeight,
-            fps = _config.TargetFps,
-            httpsPort = _config.HttpsPort
-        }));
+            var auth = context.Request.Headers.Authorization.ToString();
+            if (auth.Length > 0 && (!context.Request.IsHttps || !auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+                || !MatchesVioKey(auth[7..]))) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            return Results.Json(new { width = _config.TargetWidth, height = _config.TargetHeight,
+                fps = _config.TargetFps, httpsPort = _config.HttpsPort });
+        });
 
         _app.Map("/ws", HandleWebSocketAsync);
         _app.Map("/vio", HandleVioAsync);
@@ -775,6 +777,8 @@ public partial class WebStreamingServer : IDisposable
                 case "vio-hands":
                     lock (_trackingLock)
                     {
+                        session.DetectionFrames = root.TryGetProperty("detectionFrames", out var detection)
+                            && detection.ValueKind == JsonValueKind.True;
                         if (root.TryGetProperty("enabled", out var enabled))
                             ConfigureVioHands(session, enabled.ValueKind == JsonValueKind.True);
                     }
@@ -807,7 +811,19 @@ public partial class WebStreamingServer : IDisposable
                 case "ping":
                     if (root.TryGetProperty("t", out var tVal))
                     {
-                        var pong = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { type = "pong", t = tVal.GetDouble() }));
+                        object? handDelivery = null;
+                        if (root.TryGetProperty("handStats", out var stats) && stats.ValueKind == JsonValueKind.True)
+                        {
+                            lock (_trackingLock)
+                            {
+                                if (CameraControllersAllowed && (_vioHandClient == session.Id ||
+                                    (!_vioClient.HasValue && _trackingClient == session.Id)))
+                                    handDelivery = new { count = _cameraHands.PublishedCount,
+                                        mask = TrackingNowMs - _cameraHands.PublishedAtMs <= VioCaptureTimeline.MaxHandAgeMs
+                                            ? _cameraHands.PublishedMask : 0, driverActive = _lastDriverActive };
+                            }
+                        }
+                        var pong = JsonSerializer.SerializeToUtf8Bytes(new { type = "pong", t = tVal.GetDouble(), handDelivery });
                         await session.SendLock.WaitAsync(ct);
                         try
                         {

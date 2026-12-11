@@ -188,10 +188,26 @@ public partial class MainWindow : Window
         var host = _usbQrSelected ? "localhost" : opt.Ip;
         var httpsUrl = $"https://{host}:{_config.HttpsPort}";
         var httpUrl = $"http://{host}:{_config.HttpPort}";
-        TxtHttpsUrl.Text = httpsUrl;
+        bool forApp = !_usbQrSelected && CmbQrMode.SelectedIndex == 0;
+        _phoneUrl = _usbQrSelected ? httpUrl : _server.BuildViewerPairingUrl(httpsUrl, forApp);
+        bool ready = !forApp || _phoneUrl.StartsWith("auravr://", StringComparison.Ordinal);
+        TxtHttpsUrl.Text = ready ? _phoneUrl : "";
+        TxtHttpsUrl.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
         TxtHttpUrl.Text = httpUrl;
-        _phoneUrl = _usbQrSelected ? httpUrl : _server.BuildViewerPairingUrl(httpsUrl);
-        ImgQr.Source = NetworkHelper.GenerateQrCode(_phoneUrl);
+        TxtHttpUrl.Visibility = forApp || _usbQrSelected ? Visibility.Collapsed : Visibility.Visible;
+        QrFrame.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
+        ImgQr.Source = ready ? NetworkHelper.GenerateQrCode(_phoneUrl) : null;
+        BtnCopyUrl.IsEnabled = ready;
+        TxtQrHint.Text = !ready ? (_isRunning ? "Elige la dirección Wi-Fi o LAN de la PC." : "Inicia el servidor para mostrar el QR de la app.")
+            : _usbQrSelected ? "Conecta el cable con el túnel ADB activo."
+            : forApp ? "En AuraVR Android, pulsa «Escanear QR de la PC»." : "Escanea el QR para abrir el visor web.";
+    }
+
+    private void CmbQrMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingUi) return;
+        _usbQrSelected = false;
+        UpdateQrForSelectedIp();
     }
 
     private void RefreshTargets()

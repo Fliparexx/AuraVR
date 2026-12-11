@@ -1,0 +1,66 @@
+// Times in this diagnostic use the viewer's monotonic clock. Android capture
+// timestamps still travel untouched with observations used for spatial poses.
+export class HandTrial {
+  constructor() {
+    this.records = [];
+    this.mode = '';
+    this.setMode('cámara del visor');
+  }
+
+  setMode(mode) {
+    if (this.mode === mode) return;
+    if (this.pending) this.finish('interrumpida al cambiar de cámara');
+    this.mode = mode;
+    this.frames = this.results = 0;
+    this.frameTime = this.resultTime = -Infinity;
+    this.visible = [false, false];
+  }
+
+  frame(now) {
+    this.frames++;
+    this.frameTime = now;
+  }
+
+  observe(hands, now) {
+    this.results++;
+    this.resultTime = now;
+    this.visible = hands.map(Boolean);
+    this.tick(now);
+    const test = this.pending;
+    if (!test) return;
+    const hand = hands[test.side];
+    if (test.kind === 'regreso' && hand)
+      this.finish(Math.round(now - test.start) + ' ms desde la marca');
+    if (test.kind === 'profundidad' && hand && Number.isFinite(hand.position?.[2]))
+      test.depth.push(-100 * hand.position[2]);
+  }
+
+  start(kind, side, now) {
+    this.tick(now);
+    if (this.pending) return 'Espera a que termine la medición.';
+    if (now - this.resultTime > 800) return 'Activa los mandos y espera a que lleguen resultados.';
+    if (kind === 'regreso' && this.visible[side]) return 'Saca esa mano del encuadre antes de marcar su regreso.';
+    if (kind === 'profundidad' && !this.visible[side]) return 'Coloca esa mano a la vista y mantenla quieta.';
+    this.pending = { kind, side, start: now, depth: [] };
+    return kind === 'regreso' ? 'Introduce la mano ahora.' : 'Mantén la mano quieta durante dos segundos.';
+  }
+
+  tick(now) {
+    const test = this.pending;
+    if (!test) return;
+    const elapsed = now - test.start;
+    if (test.kind === 'regreso' && elapsed >= 5000) this.finish('sin detección en 5 s');
+    if (test.kind === 'profundidad' && elapsed >= 2000) {
+      const z = test.depth;
+      this.finish(z.length < 3 ? 'datos insuficientes (' + z.length + ' muestras)' :
+        'variación ' + (Math.max(...z) - Math.min(...z)).toFixed(1) + ' cm (' + z.length + ' muestras)');
+    }
+  }
+
+  finish(result) {
+    const { kind, side } = this.pending;
+    this.records.push([this.mode, side ? 'derecha' : 'izquierda', kind, result].join(' · '));
+    if (this.records.length > 100) this.records.shift();
+    this.pending = null;
+  }
+}

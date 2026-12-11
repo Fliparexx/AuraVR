@@ -1,0 +1,73 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Prueba de reentrada de manos</title>
+<pre id="result">Procesando…</pre>
+<script>
+// Serve beside the viewer modules and the victory.jpg hand fixture. All images are synthetic composites.
+window.result = (async () => {
+  const photo = await createImageBitmap(await (await fetch('/victory.jpg')).blob());
+  const canvas = new OffscreenCanvas(1280, 720);
+  const ctx = canvas.getContext('2d');
+  const reports = [];
+  try {
+    for (const shared of [false, true]) {
+      const worker = new Worker('/hand-camera-worker.js');
+      async function ask(message, transfer = []) {
+        return new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(Error('El worker dejó de responder')), 15000);
+          worker.onmessage = ({data}) => {
+            clearTimeout(timer);
+            if (['ready', 'hands'].includes(data.type)) resolve(data);
+            else reject(Error(data.message));
+          };
+          worker.onerror = event => { clearTimeout(timer); reject(Error(event.message)); };
+          worker.postMessage(message, transfer);
+        });
+      }
+      let frame = 0;
+      async function measure(visible, width) {
+        ctx.fillStyle = '#878580';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        for (const side of visible) {
+          ctx.save();
+          ctx.translate(side ? 890 : 390, 360);
+          ctx.scale(side ? 1 : -1, 1);
+          const height = width * photo.height / photo.width;
+          ctx.drawImage(photo, -width / 2, -height / 2, width, height);
+          ctx.restore();
+        }
+        const src = shared ? await canvas.convertToBlob({type:'image/jpeg', quality:.74}) : canvas;
+        const image = await createImageBitmap(src);
+        const options = shared ? {focalPerWidth:936.48/1280} :
+          {diagonalFov: Math.atan(Math.hypot(1280,720)/(2*936.48))*360/Math.PI};
+        const response = await ask({type:'frame', image, capturedAt:100 + frame++ * 67, swapHands:false, ...options}, [image]);
+        return response.hands;
+      }
+      try {
+        await ask({type:'start'});
+        for (let i = 0; i < 10; i++) await measure([0,1], 240);
+        for (let cycle = 0; cycle < 10; cycle++) {
+          const width = cycle % 2 ? 110 : 240;
+          for (const side of [0,1]) {
+            let absentAtEnd;
+            for (let i = 0; i < 7; i++) absentAtEnd = !(await measure([1-side], width))[side];
+            let first = null, seen = 0;
+            const depths = [];
+            for (let i = 0; i < 14; i++) {
+              const hand = (await measure([0,1], width))[side];
+              if (!hand || (hand.position[0] < 0) !== (side === 0)) continue;
+              first ??= i * 67;
+              seen++;
+              if (i >= 2) depths.push(hand.position[2] * 100);
+            }
+            reports.push({shared, cycle, side, width, absentAtEnd, firstMs:first, seen,
+              rangeCm: depths.length > 1 ? Math.max(...depths) - Math.min(...depths) : null});
+          }
+        }
+      } finally { worker.terminate(); }
+    }
+    return reports;
+  } finally { photo.close(); }
+})();
+window.result.then(r => document.querySelector('pre').textContent = JSON.stringify(r)).catch(e => document.querySelector('pre').textContent = e.message);
+</script>

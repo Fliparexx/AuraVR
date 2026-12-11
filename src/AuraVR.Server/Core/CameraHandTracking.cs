@@ -31,6 +31,9 @@ internal sealed class CameraHandTracking
     private double _lastMotionTime = double.NaN;
     private double _frameIntervalMs;
     private bool _enabled;
+    internal int PublishedMask { get; private set; }
+    internal long PublishedCount { get; private set; }
+    internal double PublishedAtMs { get; private set; } = double.NegativeInfinity;
 
     private static double NowMs => Stopwatch.GetTimestamp() * (1000.0 / Stopwatch.Frequency);
 
@@ -92,6 +95,9 @@ internal sealed class CameraHandTracking
         var right = ReadHand(packet[44..84], position, rotation);
         FilterHands(ref left, ref right, motionTime, now);
         NativeBridge.AuraVR_UpdateHandsAt(1, in left, in right, ageMs);
+        PublishedMask = (int)((left.Flags & Tracked) | ((right.Flags & Tracked) << 1));
+        PublishedCount++;
+        PublishedAtMs = now;
         _enabled = true;
     }
 
@@ -130,6 +136,8 @@ internal sealed class CameraHandTracking
 
     private void ResetMotion()
     {
+        PublishedMask = 0;
+        PublishedAtMs = double.NegativeInfinity;
         foreach (var motion in _motion) motion.Reset();
         _lastMotionTime = double.NaN;
         _frameIntervalMs = 0;

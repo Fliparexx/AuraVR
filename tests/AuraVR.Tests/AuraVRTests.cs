@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Net.WebSockets;
 using System.Numerics;
@@ -156,6 +157,15 @@ public class AuraVRTests
             await producer.SendAsync(pose, WebSocketMessageType.Binary, true, token);
             await ReadUntil((type, bytes) => type == WebSocketMessageType.Text &&
                 Encoding.UTF8.GetString(bytes).Contains("\"state\":\"lost\""));
+            await SendText("""{"type":"vio-hands","enabled":true,"detectionFrames":true}""");
+            await SendText("""{"type":"ping","t":101}""");
+            await ReadUntil((type, bytes) => type == WebSocketMessageType.Text &&
+                Encoding.UTF8.GetString(bytes).Contains("\"t\":101"));
+            frame[1] = 1;
+            BinaryPrimitives.WriteDoubleLittleEndian(frame.AsSpan(8), captureStamp + 67);
+            await producer.SendAsync(frame, WebSocketMessageType.Binary, true, token);
+            Assert.Equal(frame, await ReadUntil((type, bytes) => type == WebSocketMessageType.Binary &&
+                bytes.Length > 1 && bytes[0] == 0x14 && bytes[1] == 1));
             await producer.CloseAsync(WebSocketCloseStatus.NormalClosure, null, token);
             await ReadUntil((type, bytes) => type == WebSocketMessageType.Text &&
                 Encoding.UTF8.GetString(bytes).Contains("\"state\":\"idle\""));
@@ -214,6 +224,57 @@ public class AuraVRTests
                     var bytes = stream.ToArray();
                     if (match(part.MessageType, bytes)) return bytes;
                 }
+            }
+        }
+        finally { await server.StopAsync(); }
+    }
+
+    [Fact]
+    public async Task AppQrAuthenticatesInfoAndExchangesControlsOverPinnedWebSocket()
+    {
+        var cfg = new AppConfig { SourceMode = CaptureSourceMode.Desktop, TargetWidth = 1280,
+            TargetHeight = 720, TargetFps = 30, StreamAudio = false, HttpPort = 18083, HttpsPort = 18446 };
+        using var server = new WebStreamingServer(cfg);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        await server.StartAsync();
+        try
+        {
+            var host = NetworkHelper.GetLocalNetworkOptions().Select(item => item.Ip)
+                .FirstOrDefault(ip => !System.Net.IPAddress.IsLoopback(System.Net.IPAddress.Parse(ip)));
+            var advertised = $"https://{host ?? "192.0.2.50"}:{cfg.HttpsPort}";
+            var qr = new Uri(server.BuildViewerPairingUrl(advertised, androidApp: true));
+            Assert.Equal("auravr", qr.Scheme);
+            Assert.Equal("connect", qr.Host);
+            var fields = System.Web.HttpUtility.ParseQueryString(qr.Query);
+            Assert.Equal(advertised, fields["server"]);
+            var key = fields["key"]!;
+            var pin = fields["pin"]!;
+            Assert.Equal($"#vio={key}.{pin}", new Uri(server.BuildViewerPairingUrl(advertised)).Fragment);
+            var origin = $"https://{host ?? "127.0.0.1"}:{cfg.HttpsPort}";
+            bool Pinned(System.Security.Cryptography.X509Certificates.X509Certificate? cert) =>
+                string.Equals(pin, cert?.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256), StringComparison.OrdinalIgnoreCase);
+            using var client = new HttpClient(new HttpClientHandler {
+                UseProxy = false,
+                ServerCertificateCustomValidationCallback = (_, cert, _, _) => Pinned(cert)
+            });
+            client.DefaultRequestHeaders.Authorization = new("Bearer", new string('0', 64));
+            using var stale = await client.GetAsync(origin + "/api/info", timeout.Token);
+            Assert.Equal(System.Net.HttpStatusCode.Forbidden, stale.StatusCode);
+            client.DefaultRequestHeaders.Authorization = new("Bearer", key);
+            Assert.Contains("\"width\":1280", await client.GetStringAsync(origin + "/api/info", timeout.Token));
+            using var socket = new ClientWebSocket();
+            socket.Options.RemoteCertificateValidationCallback = (_, cert, _, _) => Pinned(cert);
+            await socket.ConnectAsync(new UriBuilder(origin) { Scheme = "wss", Path = "/ws" }.Uri, timeout.Token);
+            var caps = JsonSerializer.SerializeToUtf8Bytes(new { type = "caps", webcodecs = true, vioKey = key });
+            await socket.SendAsync(caps, WebSocketMessageType.Text, true, timeout.Token);
+            await socket.SendAsync(Encoding.UTF8.GetBytes("""{"type":"ping","t":71}"""), WebSocketMessageType.Text, true, timeout.Token);
+            var buffer = new byte[64 * 1024];
+            while (true)
+            {
+                var msg = await socket.ReceiveAsync(new ArraySegment<byte>(buffer), timeout.Token);
+                Assert.NotEqual(WebSocketMessageType.Close, msg.MessageType);
+                if (msg.MessageType == WebSocketMessageType.Text && msg.EndOfMessage &&
+                    Encoding.UTF8.GetString(buffer, 0, msg.Count).Contains("\"pong\"")) break;
             }
         }
         finally { await server.StopAsync(); }

@@ -38,7 +38,7 @@ internal sealed class VioCaptureTimeline
     public static bool TryReadFrame(ReadOnlySpan<byte> bytes, out double captureMs)
     {
         captureMs = default;
-        if (bytes.Length is < FrameHeaderSize + 4 or > MaxPacketSize || bytes[0] != 0x14 ||
+        if (bytes.Length is < FrameHeaderSize + 4 or > MaxPacketSize || bytes[0] != 0x14 || bytes[1] > 1 ||
             bytes[FrameHeaderSize] != 0xff || bytes[FrameHeaderSize + 1] != 0xd8 ||
             bytes[^2] != 0xff || bytes[^1] != 0xd9) return false;
         captureMs = BinaryPrimitives.ReadDoubleLittleEndian(bytes[8..]);

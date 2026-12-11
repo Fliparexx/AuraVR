@@ -1,4 +1,6 @@
 import { readVioPairing } from './vio-pairing.mjs?v=2';
+import { AndroidViewerSocket } from './android-viewer-socket.mjs';
+import { HandTrial } from './hand-trial.mjs';
 
 (() => {
   const canvas = document.getElementById('vrCanvas');
@@ -739,8 +741,25 @@ import { readVioPairing } from './vio-pairing.mjs?v=2';
   let lastHandPacket = -Infinity;
   let resumeHands = false;
   let handLinkTimer = null;
-  function sendCameraHands(hands, capturedAt, heartbeat = false, coastingHands, nativeReceivedAt) {
+  const trial = new HandTrial();
+  const trialPanel = document.getElementById('handTrial');
+  const trialHint = document.getElementById('handTrialHint');
+  let delivery = null;
+  for (const kind of ['regreso', 'profundidad']) {
+    document.getElementById('handTrial-' + kind).addEventListener('click', () => {
+      const side = document.getElementById('handTrialSide').selectedIndex;
+      trialHint.textContent = trial.start(kind, side, performance.now());
+    });
+  }
+  function sendCameraHands(hands, capturedAt, heartbeat = false, coastingHands, nativeReceivedAt, detectionOnly = false) {
     const native = Number.isFinite(nativeReceivedAt);
+    if (hands && !heartbeat) trial.observe(hands, performance.now());
+    if (detectionOnly) {
+      const sides = hands.map((hand, index) => hand && (index ? 'derecha' : 'izquierda')).filter(Boolean);
+      handStatus.textContent = (sides.length ? 'Detectada: ' + sides.join(' y ') : 'Buscando manos') +
+        ' · esperando posición del visor.';
+      return;
+    }
     const age = hands ? performance.now() - (native ? nativeReceivedAt : capturedAt) : 0;
     if (!ws || ws.readyState !== WebSocket.OPEN ||
         (hands && (!cameraControllersAllowed || age > 320 || ws.bufferedAmount > 1024))) return;
@@ -788,7 +807,7 @@ import { readVioPairing } from './vio-pairing.mjs?v=2';
       handLens.add(new Option('Lente guardada (no disponible)', mode));
     handLens.value = mode;
     lensStatus.textContent = message;
-  });
+  }, () => trial.frame(performance.now()));
   handCamera.handsEnabled = false;
   handCamera.swapHands = swapHands.checked;
   handCamera.lensMode = handLens.value;
@@ -815,7 +834,7 @@ import { readVioPairing } from './vio-pairing.mjs?v=2';
     const enabled = handCamera.useNative && handCamera.active && handCamera.handsEnabled &&
       cameraControllersAllowed && vioHandsAvailable && !document.hidden;
     if (vioSubscription === enabled) return;
-    ws.send(JSON.stringify({ type: 'vio-hands', enabled }));
+    ws.send(JSON.stringify({ type: 'vio-hands', enabled, detectionFrames: true }));
     vioSubscription = enabled;
   }
 
@@ -833,7 +852,6 @@ import { readVioPairing } from './vio-pairing.mjs?v=2';
       hasVioHandsStatus = true;
       vioHandsAvailable = status.hands;
     }
-    const restarting = previousNative && vioState !== 'initializing' && status.state === 'initializing';
     vioState = status.state;
     const disabledText = status.supported === false
       ? 'Posición 6DoF disponible en modo SteamVR.' : '6DoF desactivado en AuraVR para Windows.';
@@ -848,11 +866,12 @@ import { readVioPairing } from './vio-pairing.mjs?v=2';
 
     const native = vioState !== 'idle';
     const handsChanged = native && previousHandsAvailable !== vioHandsAvailable;
-    if (native === previousNative && !restarting && !handsChanged) return;
+    if (native === previousNative && !handsChanged) return;
     if (native && !previousNative && handCamera.handsEnabled) nativeHandsRequested = true;
     const keepHands = native && nativeHandsRequested && vioHandsAvailable && cameraControllersAllowed;
     if (handCamera.active) handCamera.stop();
     handCamera.useNative = native;
+    trial.setMode(native ? 'cámara de OpenVINS' : 'cámara del visor');
     handCamera.handsEnabled = keepHands;
     resumeHands = keepHands && document.hidden;
     handLensControls.hidden = native;
@@ -965,8 +984,9 @@ import { readVioPairing } from './vio-pairing.mjs?v=2';
     if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const url = `${proto}//${location.host}/ws`;
-    setupStatus.textContent = `Conectando a ${url}...`;
-    ws = new WebSocket(url);
+    const appBridge = embeddedViewer && window.AuraVRStream;
+    setupStatus.textContent = appBridge ? 'Conectando con la PC vinculada…' : `Conectando a ${url}...`;
+    ws = appBridge ? new AndroidViewerSocket(appBridge) : new WebSocket(url);
     ws.binaryType = 'arraybuffer';
 
     ws.onopen = () => {
@@ -1011,6 +1031,7 @@ import { readVioPairing } from './vio-pairing.mjs?v=2';
           } else if (msg.type === 'vio' && (vioAvailable || msg.enabled === true)) {
             updateVioStatus(msg);
           } else if (msg.type === 'pong') {
+            delivery = msg.handDelivery || null;
             pingMs = Math.round(performance.now() - msg.t);
           }
         } catch {}
@@ -1026,11 +1047,12 @@ import { readVioPairing } from './vio-pairing.mjs?v=2';
         handleAudioPacket(buf);
       } else if (pktType === 0x14 && buf.byteLength > 20 && handCamera.useNative) {
         const frame = new DataView(buf);
-        handCamera.queueNativeFrame(new Uint8Array(buf, 20), frame.getFloat64(8, true), frame.getFloat32(16, true));
+        handCamera.queueNativeFrame(new Uint8Array(buf, 20), frame.getFloat64(8, true), frame.getFloat32(16, true), frame.getUint8(1) === 1);
       }
     };
 
     ws.onclose = () => {
+      delivery = null;
       resetDecoder();
       timestampedPose = false;
       cameraOpticalPosition = false;
@@ -1162,6 +1184,21 @@ import { readVioPairing } from './vio-pairing.mjs?v=2';
   // Telemetry & Ping loop
   setInterval(() => {
     const now = performance.now();
+    const wasMeasuring = !!trial.pending;
+    trial.tick(now);
+    if (trialPanel.open) {
+      const sides = ['ninguna', 'izquierda', 'derecha', 'ambas'];
+      const mask = now - trial.resultTime < 800 ? Number(trial.visible[0]) + 2 * Number(trial.visible[1]) : 0;
+      const frameState = now - trial.frameTime < 800 ? 'recibiendo' : 'sin imagen reciente';
+      const published = delivery ? sides[delivery.mask] + ' · ' + delivery.count + ' envíos · driver ' +
+        (delivery.driverActive ? 'activo' : 'inactivo') : 'sin confirmación';
+      document.getElementById('handTrialStats').textContent = trial.mode + ' · ' + frameState + ' (' + trial.frames +
+        ' imágenes) · MediaPipe: ' + sides[mask] + ' (' + trial.results + ' resultados) · Enviado al driver: ' + published;
+      document.getElementById('handTrialLog').textContent = trial.records.join('\n');
+      if (!trial.pending && (wasMeasuring || trialHint.dataset.records !== String(trial.records.length)))
+        trialHint.textContent = '';
+      trialHint.dataset.records = String(trial.records.length);
+    }
     const dt = (now - lastFpsTick) / 1000;
     if (dt >= 1.0) {
       currentFps = Math.round(rxFrames / dt);
@@ -1185,7 +1222,7 @@ import { readVioPairing } from './vio-pairing.mjs?v=2';
       if (!handCamera.useNative && cameraControllersAllowed && handCamera.handsEnabled && handCamera.active && now - lastHandPacket > 650 &&
           (handCamera.session.stream || handCamera.session.recovering || handCamera.session.failures))
         sendCameraHands([null, null], now, true);
-      ws.send(JSON.stringify({ type: 'ping', t: performance.now() }));
+      ws.send(JSON.stringify({ type: 'ping', t: performance.now(), handStats: trialPanel.open }));
     }
   }, 1000);
 })();

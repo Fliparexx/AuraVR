@@ -1,0 +1,33 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { AndroidViewerSocket } from '../src/AuraVR.Server/wwwroot/android-viewer-socket.mjs';
+
+test('embedded viewer opens, exchanges binary and JSON frames, and reconnects', () => {
+  const posted = [];
+  const bridge = { postMessage(data) { posted.push(data); } };
+  const socket = new AndroidViewerSocket(bridge);
+  const receive = data => bridge.onmessage({ data });
+  assert.deepEqual(posted, ['@open']);
+  receive('@opened');
+  assert.equal(socket.readyState, 1);
+  const pose = new Uint8Array([0, 0x10, 2, 3]).subarray(1, 3);
+  socket.send(pose);
+  assert.deepEqual(new Uint8Array(posted.pop()), pose);
+  assert.equal(socket.bufferedAmount, 2);
+  receive('@sent:2');
+  assert.equal(socket.bufferedAmount, 0);
+  socket.send('{"type":"recenter"}');
+  assert.equal(posted.pop(), '{"type":"recenter"}');
+  const packets = [];
+  socket.onmessage = ({ data }) => packets.push(data);
+  const video = Uint8Array.of(1, 2, 3).buffer;
+  receive(video);
+  receive('{"type":"lens"}');
+  assert.deepEqual(packets, [video, '{"type":"lens"}']);
+  assert.deepEqual(posted.slice(-2), ['@ack', '@ack']);
+  receive('@closed');
+  assert.equal(socket.readyState, 3);
+  const reconnect = new AndroidViewerSocket(bridge);
+  receive('@opened');
+  assert.equal(reconnect.readyState, 1);
+});

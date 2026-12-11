@@ -18,5 +18,6 @@ $openVins = Join-Path $SourceRoot 'app/src/main/cpp/open_vins'
 $openVinsHead = git -C $openVins rev-parse HEAD
 if ($LASTEXITCODE -ne 0 -or $openVinsHead -ne $openVinsPin) { throw "El motor OpenVINS debe estar en $openVinsPin." }
 $env:AURAVR_OPENVINS_MOBILE_PATH = $SourceRoot
+& (Join-Path $PSScriptRoot '../scripts/Prepare-HandModel.ps1')
 & (Join-Path $SourceRoot 'gradlew.bat') -p $PSScriptRoot ':app:assembleDebug' '--max-workers=2'
 if ($LASTEXITCODE -ne 0) { throw 'No se pudo compilar la aplicación Android.' }

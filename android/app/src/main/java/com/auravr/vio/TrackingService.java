@@ -62,11 +62,15 @@ public final class TrackingService extends Service implements SensorEventListene
     static volatile String status = "Seguimiento detenido.";
     static volatile boolean calibrating;
     static volatile boolean trackingActive;
+    static volatile boolean diagnosing;
+    static volatile LocalTrackingDiagnostic localDiagnostic;
     static volatile Bitmap calibrationPreview;
     static final String ACTION_CALIBRATE = "com.auravr.vio.CALIBRATE";
     static final String ACTION_FINISH_CALIBRATION = "com.auravr.vio.FINISH_CALIBRATION";
+    static final String ACTION_DIAGNOSE = "com.auravr.vio.DIAGNOSE";
+    static final String ACTION_FINISH_DIAGNOSIS = "com.auravr.vio.FINISH_DIAGNOSIS";
     private static final String CHANNEL = "auravr-vio";
-    private static final long MAX_AGE_NS = 260_000_000;
+    private static final long MAX_AGE_NS = LocalTrackingDiagnostic.MAX_AGE_NS;
     private static final int CALIBRATION_SECONDS = 75;
     private final Object queue = new Object();
     private final ArrayDeque<Imu> imu = new ArrayDeque<>();
@@ -87,6 +91,8 @@ public final class TrackingService extends Service implements SensorEventListene
     private ImageReader reader;
     private SensorManager sensors;
     private Frame pending;
+    private Frame latestColor;
+    private long lastHandAttempt;
     private long lastGyro;
     private long latestImu;
     private long lastOptionalCapture;
@@ -97,6 +103,7 @@ public final class TrackingService extends Service implements SensorEventListene
     private boolean captureStarted;
     private int networkRetries;
     private boolean calibrationMode;
+    private LocalTrackingDiagnostic diagnostic;
     private boolean savingCalibration;
     private CalibrationCapture calibration;
     private long calibrationDeadline;
@@ -116,6 +123,10 @@ public final class TrackingService extends Service implements SensorEventListene
     static File calibrationArchive(Context context) { return new File(context.getFilesDir(), "AuraVR-calibracion.zip"); }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_FINISH_DIAGNOSIS.equals(intent.getAction())) {
+            if (diagnostic != null || handler == null) stopSelf(startId);
+            return START_NOT_STICKY;
+        }
         if (intent != null && ACTION_FINISH_CALIBRATION.equals(intent.getAction())) {
             if (calibrationMode && handler != null) handler.post(this::finishCalibration);
             else if (handler == null) stopSelf();
@@ -127,13 +138,14 @@ public final class TrackingService extends Service implements SensorEventListene
         }
         if (handler != null) return START_NOT_STICKY;
         calibrationMode = ACTION_CALIBRATE.equals(intent.getAction());
+        boolean standalone = ACTION_DIAGNOSE.equals(intent.getAction());
         mount = intent.getFloatArrayExtra("mount");
         selectedId = intent.getStringExtra("camera");
         wantedRate = intent.getIntExtra("fps", 30);
-        sendHands = intent.getBooleanExtra("hands", false);
+        sendHands = !standalone && intent.getBooleanExtra("hands", false);
         int port = intent.getIntExtra("port", 8080);
         if (selectedId == null || wantedRate < 15 || wantedRate > 60 ||
-            (!calibrationMode && (mount == null || mount.length != 7 || port < 1 || port > 65535))) {
+            (!calibrationMode && !standalone && (mount == null || mount.length != 7 || port < 1 || port > 65535))) {
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -158,6 +170,14 @@ public final class TrackingService extends Service implements SensorEventListene
             }, 15_000);
         } else {
             trackingActive = true;
+            if (standalone) {
+                diagnostic = new LocalTrackingDiagnostic(SystemClock::elapsedRealtimeNanos);
+                localDiagnostic = diagnostic;
+                diagnosing = true;
+                status = "Preparando la prueba local…";
+                new Thread(() -> estimate(null, "Local"), "AuravrOpenVins").start();
+                return START_NOT_STICKY;
+            }
             String wifi = intent.getStringExtra("wifi");
             VioConnection endpoint = wifi == null ? VioConnection.usb(port) : VioConnection.parse(wifi);
             String transport = endpoint.wireless() ? "Wi-Fi" : "USB";
@@ -195,9 +215,14 @@ public final class TrackingService extends Service implements SensorEventListene
             float focal = (float)metadata[2];
             long imuMargin = Math.max(0L, Math.round(metadata[3] * 1e9)) + 4_000_000;
             if (stopping) return;
-            network = endpoint.createClient();
-            handler.post(() -> connect(endpoint, transport));
-            double[] pose = new double[8];
+            if (diagnostic != null) {
+                diagnostic.mode(width, height, wantedRate, metadata[3]);
+                handler.post(this::prepareCapture);
+            } else {
+                network = endpoint.createClient();
+                handler.post(() -> connect(endpoint, transport));
+            }
+            double[] pose = new double[diagnostic == null ? 8 : 11];
             long prevFrame = 0;
             long lastStatus = 0;
             int lastState = 2;
@@ -209,28 +234,34 @@ public final class TrackingService extends Service implements SensorEventListene
                     OpenVins.imu(engine, value.time() * 1e-9, value.ax(), value.ay(), value.az(),
                         angular.x(), angular.y(), angular.z());
                 }
+                if (diagnostic != null && !measurements.isEmpty()) diagnostic.imu(measurements.size());
                 measurements.clear();
                 long now = SystemClock.elapsedRealtimeNanos();
                 if (frame == null || now - frame.time() > MAX_AGE_NS) {
+                    if (diagnostic != null) {
+                        if (frame == null) diagnostic.waiting(now);
+                        else diagnostic.frame(frame.time(), now, null, LocalTrackingDiagnostic.STALE_INPUT);
+                    }
                     if (lastState == 1 && now - prevFrame > MAX_AGE_NS) {
                         lastState = 0;
                         if (liveSocket != null) status = "Posición perdida · sigue el giro en el visor.";
                         VioPackets.pose(liveSocket, 0, now, now, null, mount);
                     }
+                    // Camera2 can still see the hands if the synchronized IMU stream stalls.
+                    if (sendHands && now - prevFrame > MAX_AGE_NS) sendLatestDiscovery(engine, focal);
                     continue;
                 }
                 int state = OpenVins.camera(engine, frame.time() * 1e-9, frame.pixels(), pose);
                 now = SystemClock.elapsedRealtimeNanos();
-                if (now - frame.time() > MAX_AGE_NS && state == 1) state = 0;
+                boolean tooLate = now - frame.time() > MAX_AGE_NS && state == 1;
+                if (tooLate) state = 0;
                 if (stopping) return;
+                if (diagnostic != null)
+                    diagnostic.frame(frame.time(), now, pose, tooLate ? LocalTrackingDiagnostic.SLOW_ENGINE : (int)pose[8]);
                 WebSocket socket = liveSocket;
-                // Hand images are sent only alongside the exact VIO frame that located them.
                 VioPackets.pose(socket, state, frame.time(), now, state == 1 ? pose : null, mount);
-                if (state == 1 && frame.color() && socket != null && socket.queueSize() < 96_000) {
-                    byte[] jpeg = OpenVins.jpeg(engine, frame.pixels());
-                    if (jpeg != null && SystemClock.elapsedRealtimeNanos() - frame.time() <= MAX_AGE_NS)
-                        VioPackets.frame(socket, frame.time(), focal, jpeg);
-                }
+                if (frame.color()) sendHandFrame(engine, focal, frame, state != 1);
+                if (tooLate && sendHands) sendLatestDiscovery(engine, focal);
                 if (socket != null && (state != lastState || now - lastStatus >= 600_000_000L)) {
                     float rate = prevFrame == 0 ? 0 : 1e9f / (frame.time() - prevFrame);
                     String phase = state == 1 ? "6DoF activo" : state == 2
@@ -250,6 +281,22 @@ public final class TrackingService extends Service implements SensorEventListene
         } finally {
             if (engine != 0) OpenVins.destroy(engine);
         }
+    }
+
+    private void sendLatestDiscovery(long engine, float focal) {
+        Frame preview;
+        synchronized (queue) { preview = latestColor; }
+        if (preview != null) sendHandFrame(engine, focal, preview, true);
+    }
+
+    private void sendHandFrame(long engine, float focal, Frame frame, boolean detectionOnly) {
+        WebSocket socket = liveSocket;
+        if (socket == null || stopping || frame.time() <= lastHandAttempt || socket.queueSize() >= 96_000 ||
+            SystemClock.elapsedRealtimeNanos() - frame.time() > MAX_AGE_NS) return;
+        lastHandAttempt = frame.time();
+        byte[] jpeg = OpenVins.jpeg(engine, frame.pixels());
+        if (jpeg != null && SystemClock.elapsedRealtimeNanos() - frame.time() <= MAX_AGE_NS)
+            VioPackets.frame(socket, frame.time(), focal, jpeg, detectionOnly);
     }
 
     private Frame awaitSample(long margin, List<Imu> measurements) throws InterruptedException {
@@ -492,6 +539,7 @@ public final class TrackingService extends Service implements SensorEventListene
             if (calibrationMode && savingCalibration) return;
             long timestamp = image.getTimestamp();
             long age = SystemClock.elapsedRealtimeNanos() - timestamp;
+            if (diagnostic != null) diagnostic.image(timestamp, age);
             if (age < -5_000_000L || age > MAX_AGE_NS) return;
             if (!image.getCropRect().equals(new Rect(0, 0, width, height)))
                 throw new IllegalStateException("Camera2 cambió el recorte del perfil calibrado.");
@@ -511,7 +559,9 @@ public final class TrackingService extends Service implements SensorEventListene
                 lastOptionalCapture = timestamp;
             }
             synchronized (queue) {
+                if (pending != null && diagnostic != null) diagnostic.replaced();
                 pending = new Frame(timestamp, pixels, color);
+                if (color) latestColor = pending;
                 queue.notifyAll();
             }
         } catch (RuntimeException error) {
@@ -597,6 +647,7 @@ public final class TrackingService extends Service implements SensorEventListene
         float x = event.values[0], y = event.values[1], z = event.values[2];
         if (!Float.isFinite(x) || !Float.isFinite(y) || !Float.isFinite(z)) return;
         boolean isGyroscope = event.sensor.getType() == Sensor.TYPE_GYROSCOPE;
+        if (diagnostic != null) diagnostic.sensor(isGyroscope, event.timestamp);
         if (calibrationMode) {
             calibration.sample(isGyroscope, event.timestamp, x, y, z);
             return;
@@ -639,11 +690,16 @@ public final class TrackingService extends Service implements SensorEventListene
         stopping = true;
         preserveStatus = true;
         status = message;
+        if (diagnostic != null) diagnostic.finish(message);
         stopSelf();
     }
 
     @Override public void onDestroy() {
         stopping = true;
+        if (diagnostic != null) {
+            diagnostic.finish("Prueba local detenida.");
+            diagnosing = false;
+        }
         synchronized (queue) { queue.notifyAll(); }
         if (wake != null && wake.isHeld()) wake.release();
         if (handler != null) handler.post(() -> {

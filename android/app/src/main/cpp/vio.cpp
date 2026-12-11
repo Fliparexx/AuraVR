@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -169,7 +170,17 @@ extern "C" JNIEXPORT jint JNICALL Java_com_auravr_vio_OpenVins_camera(
     try {
         auto& engine = instance(handle);
         const int length = engine.width * engine.height;
-        if (env->GetArrayLength(luma) < length) return 0;
+        // Optional fields [8..10] explain the existing gate without changing its result.
+        const bool diagnostics = env->GetArrayLength(output) >= 11;
+        double clockDelta = std::numeric_limits<double>::quiet_NaN();
+        auto result = [&](jint status, int cause) -> jint {
+            if (diagnostics) {
+                const jdouble detail[] = {static_cast<double>(cause), clockDelta, static_cast<double>(engine.healthyFrames)};
+                env->SetDoubleArrayRegion(output, 8, 3, detail);
+            }
+            return status;
+        };
+        if (env->GetArrayLength(luma) < length) return result(0, 6);
         env->GetByteArrayRegion(luma, 0, length, reinterpret_cast<jbyte*>(engine.image.data));
         ov_core::CameraData sample;
         sample.timestamp = seconds;
@@ -180,11 +191,13 @@ extern "C" JNIEXPORT jint JNICALL Java_com_auravr_vio_OpenVins_camera(
         const auto tracks = engine.estimator->continuedTracks();
         const jdouble trackCount = static_cast<double>(tracks);
         env->SetDoubleArrayRegion(output, 7, 1, &trackCount);
-        if (!engine.estimator->initialized()) return 2;
+        if (!engine.estimator->initialized()) return result(2, 1);
         const auto state = engine.estimator->get_state();
-        const bool updated = std::abs(state->_timestamp - seconds) < 0.00001 && tracks >= 12;
+        clockDelta = state->_timestamp - seconds;
+        const bool sameTime = std::abs(clockDelta) < 0.00001;
+        const bool updated = sameTime && tracks >= 12;
         engine.healthyFrames = updated ? std::min(3, engine.healthyFrames + 1) : 0;
-        if (engine.healthyFrames < 3) return engine.hadPose ? 0 : 2;
+        if (engine.healthyFrames < 3) return result(engine.hadPose ? 0 : 2, !sameTime ? 2 : tracks < 12 ? 3 : 4);
 
         // OpenVINS poses use global Z-up and the JPL world-to-IMU convention.
         // Its calibrated extrinsic maps IMU into the camera's optical coordinates.
@@ -197,12 +210,12 @@ extern "C" JNIEXPORT jint JNICALL Java_com_auravr_vio_OpenVins_camera(
         const Eigen::Matrix3d opticalBasis = Eigen::Vector3d(1,-1,-1).asDiagonal();
         const Eigen::Vector3d position = worldBasis * camera;
         const Eigen::Quaterniond rotation(worldBasis * cameraFromWorld.transpose() * opticalBasis);
-        if (!position.allFinite() || !rotation.coeffs().allFinite()) return 0;
+        if (!position.allFinite() || !rotation.coeffs().allFinite()) return result(0, 5);
         const jdouble values[] = {position.x(), position.y(), position.z(),
                                   rotation.x(), rotation.y(), rotation.z(), rotation.w()};
         env->SetDoubleArrayRegion(output, 0, 7, values);
         engine.hadPose = true;
-        return 1;
+        return result(1, 0);
     } catch (const std::exception& error) {
         fail(env, error.what());
         return 0;

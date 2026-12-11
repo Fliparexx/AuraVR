@@ -39,6 +39,8 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
+import com.google.zxing.client.android.Intents;
+import com.journeyapps.barcodescanner.ScanOptions;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
@@ -52,6 +54,7 @@ public final class MainActivity extends Activity {
     private static final int CAMERA_PERMISSION = 110;
     private static final int CAPTURE_CAMERA_PERMISSION = 111;
     private static final int SAVE_CALIBRATION = 210;
+    private static final int SCAN_PAIRING = 211;
     private static final int BACKGROUND = 0xff090f1d;
     private static final int SURFACE = 0xff111a2d;
     private static final int INPUT = 0xff0b1324;
@@ -139,8 +142,7 @@ public final class MainActivity extends Activity {
         header.addView(emblem, new LinearLayout.LayoutParams(dp(84), dp(68)));
         append(hero, header, 0);
 
-        button(hero, "Abrir visor", true, 18, () -> openViewer(false));
-        button(hero, "Abrir en el navegador", false, 7, () -> openViewer(true));
+        button(hero, "Abrir visor", true, 18, this::openViewer);
         viewerFeedback = label(hero, "", 13, ALERT, false, 8);
         viewerFeedback.setVisibility(View.GONE);
         viewerFeedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -150,7 +152,12 @@ public final class MainActivity extends Activity {
         LinearLayout connection = card(form, "Conexión");
         wireless = toggle(connection, "Usar Wi‑Fi", settings.getBoolean("wireless", !settings.contains("port")), 7);
         pairedServer = label(connection, "", 14, MUTED, false, 4);
+        button(connection, "Escanear QR de la PC", true, 10, this::scanPairing);
         button(connection, "Pegar enlace de conexión Wi‑Fi", false, 10, this::pastePairing);
+        button(connection, "Abrir en el navegador", false, 7, () -> {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(selectedConnection().viewerUrl()))); }
+            catch (RuntimeException error) { showFeedback(viewerFeedback, error.getMessage()); }
+        });
         portLabel = label(connection, "Puerto HTTP reenviado por USB", 13, MUTED, false, 12);
         port = input(connection, settings.getString("port", "8080"));
         port.setId(R.id.auravr_usb_port);
@@ -175,6 +182,7 @@ public final class MainActivity extends Activity {
         trackingFeedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
 
         button(tracking, "Iniciar seguimiento", false, 10, this::start);
+        button(tracking, "Probar seguimiento en este teléfono", false, 6, this::openLocalTest);
         button(tracking, "Detener seguimiento", false, 6, () -> {
             trackingFeedback.setVisibility(View.GONE);
             if (TrackingService.calibrating) {
@@ -212,18 +220,37 @@ public final class MainActivity extends Activity {
         setCalibrationOpen(state != null && state.getBoolean("calibrationOpen"));
     }
 
-    private void openViewer(boolean external) {
+    private void openViewer() {
         try {
             String link = selectedConnection().viewerUrl();
-            Intent intent = external
-                ? new Intent(Intent.ACTION_VIEW, Uri.parse(link))
-                : new Intent(this, ViewerActivity.class).putExtra(ViewerActivity.EXTRA_VIEWER_LINK, link);
-            startActivity(intent);
+            startActivity(new Intent(this, ViewerActivity.class).putExtra(ViewerActivity.EXTRA_VIEWER_LINK, link));
             viewerFeedback.setVisibility(View.GONE);
         } catch (android.content.ActivityNotFoundException missing) {
             showFeedback(viewerFeedback, "No se pudo abrir el visor.");
         } catch (RuntimeException error) {
             showFeedback(viewerFeedback, error.getMessage());
+        }
+    }
+
+    private void openLocalTest() {
+        if (TrackingService.calibrating || (TrackingService.trackingActive && !TrackingService.diagnosing)) {
+            showFeedback(trackingFeedback, "Detén el seguimiento o termina la grabación antes de iniciar la prueba.");
+            return;
+        }
+        if (!hasProfile(0) || !hasProfile(1)) {
+            setCalibrationOpen(true);
+            showFeedback(trackingFeedback, "Importa tus dos archivos de calibración antes de probar el seguimiento.");
+            return;
+        }
+        try {
+            int rate = readInt(fps, 15, 60);
+            String camera = cameraId.getText().toString().trim();
+            if (camera.isEmpty()) throw new IllegalArgumentException();
+            trackingFeedback.setVisibility(View.GONE);
+            startActivity(new Intent(this, LocalTestActivity.class).putExtra("camera", camera).putExtra("fps", rate));
+        } catch (IllegalArgumentException invalid) {
+            setCalibrationOpen(true);
+            showFeedback(trackingFeedback, "Revisa el ID de cámara y los FPS (15–60).");
         }
     }
 
@@ -441,9 +468,20 @@ public final class MainActivity extends Activity {
 
     private void acceptPairingIntent(Intent intent) {
         if (intent != null && Intent.ACTION_VIEW.equals(intent.getAction()) && intent.getData() != null) {
-            try { pair(intent.getDataString()); }
+            try { pair(intent.getDataString()); openViewer(); }
             catch (IllegalArgumentException error) { showFeedback(viewerFeedback, error.getMessage()); }
         }
+    }
+
+    private void scanPairing() {
+        if (TrackingService.calibrating || TrackingService.trackingActive) {
+            showFeedback(viewerFeedback, "La cámara está en uso. Termina la grabación o detén el seguimiento para escanear. También puedes pegar el enlace de la PC.");
+            return;
+        }
+        ScanOptions scan = new ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            .setPrompt("Apunta la cámara al QR de AuraVR en la PC").setBeepEnabled(false)
+            .setOrientationLocked(false).setBarcodeImageEnabled(false);
+        startActivityForResult(scan.createScanIntent(this), SCAN_PAIRING);
     }
 
     private void pastePairing() {
@@ -469,9 +507,18 @@ public final class MainActivity extends Activity {
     }
 
     private void pair(String link) {
-        wifiConnection = VioConnection.parse(link);
-        getPreferences(MODE_PRIVATE).edit().putString("wifiLink", wifiConnection.viewerUrl()).putBoolean("wireless", true).apply();
-        wireless.setChecked(true);
+        VioConnection paired = VioConnection.parse(link);
+        var saved = getPreferences(MODE_PRIVATE).edit().putBoolean("wireless", paired.wireless());
+        if (paired.wireless()) {
+            wifiConnection = paired;
+            saved.putString("wifiLink", paired.viewerUrl());
+        } else {
+            String usbPort = Integer.toString(Uri.parse(paired.server()).getPort());
+            port.setText(usbPort);
+            saved.putString("port", usbPort);
+        }
+        saved.apply();
+        wireless.setChecked(paired.wireless());
         viewerFeedback.setVisibility(View.GONE);
         updateNetworkFields();
     }
@@ -586,6 +633,15 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == SCAN_PAIRING) {
+            if (result == RESULT_OK && data != null) {
+                try { pair(data.getStringExtra(Intents.Scan.RESULT)); openViewer(); }
+                catch (IllegalArgumentException error) { showFeedback(viewerFeedback, error.getMessage()); }
+            } else if (data != null && data.getBooleanExtra(Intents.Scan.MISSING_CAMERA_PERMISSION, false)) {
+                showFeedback(viewerFeedback, "Permite la cámara para escanear el QR o pega el enlace de conexión.");
+            }
+            return;
+        }
         if (request == SAVE_CALIBRATION) {
             if (result == RESULT_OK && data != null && data.getData() != null) exportCalibration(data.getData());
             return;

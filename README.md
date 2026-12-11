@@ -7,7 +7,7 @@ Usa un teléfono con giroscopio como visor Cardboard para SteamVR en Windows. Au
 1. Descarga y descomprime el ZIP de Windows. Abre `AuraVR.Server.exe` desde la carpeta extraída. La compilación local coloca el ejecutable en `dist\AuraVR`. [Descargas de AuraVR](https://github.com/Fliparexx/AuraVR/releases)
 2. Con SteamVR cerrado, elige la resolución en **Vídeo 2K+ y Captura**. Para UHD selecciona **3840 × 2160 (4K UHD)**. Empieza a 30 FPS si estás probando 4K por primera vez.
 3. En **SteamVR y Registro**, pulsa **Activar controlador AuraVR** y luego **Iniciar servidor y abrir SteamVR**. Si SteamVR pide configurar la habitación, elige la configuración de pie y úsala sentado.
-4. Escanea el QR con tu teléfono. Pulsa **Entrar en modo VR**, permite el acceso al sensor si el navegador lo solicita y coloca el teléfono horizontalmente en el visor.
+4. Para usar la app Android, elige **QR para la app Android** en Windows. En el móvil pulsa **Escanear QR de la PC** y luego **Entrar en modo VR**. Coloca el teléfono en horizontal en el visor. Para entrar desde un navegador, elige **QR para navegador** en Windows.
 5. Abre el juego desde Steam. Verifica la resolución, el códec y los FPS recibidos tocando la pantalla del teléfono. El botón **Restaurar Driver Anterior** permite volver al visor que tenías configurado.
 
 ## Conexión del teléfono
@@ -52,7 +52,7 @@ Cada mando se activa de forma independiente. Si pierdes una mano de vista, solo 
 
 ## Posición de cabeza 6DoF
 
-El componente Android AuraVR VIO usa OpenVINS para combinar una cámara trasera, el acelerómetro y el giroscopio. En la misma red, escanea el QR de conexión y toca **Vincular AuraVR VIO por Wi‑Fi** en el visor web para usar el 6DoF y los mandos sin depuración USB. El túnel USB ADB sigue disponible. Requiere una calibración cámara–IMU válida para el teléfono y la configuración de captura. El ajuste cámara–ojos se mide en el visor y se conserva por separado. [Instalación, calibración y pruebas](docs/seguimiento-6dof.md)
+El componente Android AuraVR VIO usa OpenVINS para combinar una cámara trasera, el acelerómetro y el giroscopio. Escanea el QR de conexión desde la app para usar el visor por Wi-Fi. El 6DoF requiere una calibración cámara–IMU válida para el teléfono y la configuración de captura. El ajuste cámara–ojos se mide en el visor y se conserva por separado. [Instalación, calibración y pruebas](docs/seguimiento-6dof.md)
 
 **Seguimiento posicional (6DoF)**, en **SteamVR y Registro** de Windows, controla el seguimiento de OpenVINS durante la sesión. En Android, **Abrir visor** muestra el juego dentro de la app con o sin 6DoF. El visor de Chrome sigue disponible.
 

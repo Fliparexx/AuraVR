@@ -26,10 +26,10 @@ final class VioPackets {
         socket.send(ByteString.of(packet.array()));
     }
 
-    static void frame(WebSocket socket, long timestamp, float focal, byte[] jpeg) {
+    static void frame(WebSocket socket, long timestamp, float focal, byte[] jpeg, boolean detectionOnly) {
         if (socket == null || jpeg.length > 128_000 || socket.queueSize() > 96_000) return;
         ByteBuffer packet = ByteBuffer.allocate(20 + jpeg.length).order(ByteOrder.LITTLE_ENDIAN);
-        packet.put((byte)0x14);
+        packet.put((byte)0x14).put((byte)(detectionOnly ? 1 : 0));
         packet.position(8);
         packet.putDouble(timestamp / 1_000_000.0).putFloat(focal).put(jpeg);
         socket.send(ByteString.of(packet.array()));

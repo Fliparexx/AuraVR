@@ -14,7 +14,7 @@ El script prepara [OpenVINS Mobile en la revisión fijada](https://github.com/go
 
 ## Preparar el teléfono
 
-1. Abre el APK desde Archivos para instalarlo. Pon la PC y el teléfono en la misma red, inicia AuraVR Windows, escanea el QR de AuraVR y toca **Vincular AuraVR VIO por Wi‑Fi** en Chrome. Si Chrome no abre la app, toca **Copiar enlace de vinculación** y pégalo en AuraVR VIO. Ya puedes usar **Abrir visor** aunque el seguimiento posicional esté desactivado.
+1. Instala el APK y conecta la PC y el teléfono a la misma red. Inicia el servidor de Windows y elige **QR para la app Android**. En AuraVR Android pulsa **Escanear QR de la PC**, permite la cámara y apunta al código. Se abre el visor integrado. Pulsa **Entrar en modo VR**. El escáner también reconoce el QR HTTPS de Windows v0.4.0. Si recibiste el enlace de **Copiar URL**, puedes pegarlo en la app. El visor funciona también con el seguimiento posicional desactivado.
 2. Abre AuraVR VIO. Consulta **Diagnóstico de cámaras** y elige el ID de la lente que usaste para la calibración. La lente debe ofrecer la resolución YUV del perfil y reloj `REALTIME` para compartir la base de tiempo con la IMU. Un primer ensayo razonable es **640 × 480 a 30 FPS** si el perfil medido y Camera2 admiten ese modo.
 3. Importa el archivo cámara–IMU y el archivo IMU. El primero debe contener `cam0`, modelo pinhole, cuatro intrínsecos, cuatro coeficientes `radtan` o `equidistant`, resolución, `timeshift_cam_imu` y transformación rígida `T_cam_imu` o `T_imu_cam`. El segundo usa el esquema OpenVINS con `imu0`, las cuatro densidades de ruido y caminata aleatoria, y las matrices `Tw`, `Ta`, `R_IMUtoACC`, `R_IMUtoGYRO` y `Tg`. Usa el ejemplo como esquema y rellena los valores de tu propia calibración. [Calibración de OpenVINS](https://docs.openvins.com/gs-calibration.html) · [Esquema IMU upstream](https://github.com/goldbattle/open_vins_mobile/blob/f0c465695c67c0eac786f4edf83a68109a6a58a9/app_device/config/kalibr_imu_chain.yaml)
 4. Introduce el desplazamiento cámara–ojos de tu montaje en centímetros, con +X hacia la derecha, +Y arriba y +Z hacia tus ojos. Añade el giro del montaje si hace falta. Para jugar con las manos, activa **Compartir fotogramas calibrados con los mandos** y habilita los mandos en Windows.
@@ -22,11 +22,21 @@ El script prepara [OpenVINS Mobile en la revisión fijada](https://github.com/go
 
 Puedes usar **Cable USB (ADB)** de forma opcional. Activa el túnel en Windows y selecciona USB en AuraVR VIO. Si lo haces desde terminal, el puerto predeterminado se reenvía con `adb reverse tcp:8080 tcp:8080`.
 
-Por Wi-Fi, repite el emparejamiento con el QR actual después de reiniciar el servidor. AuraVR VIO comprueba la huella del certificado de Windows incluida en el enlace. El certificado local que muestra Chrome pertenece a la conexión habitual del visor web.
+Por Wi-Fi, vuelve a escanear el QR después de reiniciar el servidor. El visor, el modelo de manos y sus ajustes vienen dentro del APK. Android comprueba la huella del certificado de Windows y transmite los datos por la conexión nativa. Si la app pide actualizar Android System WebView, instálalo desde Google Play y vuelve a abrir el visor. Para entrar desde un navegador independiente, Windows ofrece **QR para navegador**.
 
 La calibración cámara–IMU es un paso previo y distinto de medir el montaje. El seguimiento durante el juego usa rasgos naturales. La adquisición inicial, la deriva y la temperatura deben medirse en el POCO con la calibración real. Consulta la [prueba física de cabeza, manos y vídeo](../docs/seguimiento-6dof.md).
 
 ## Grabar para calibrar la cámara y la IMU
+
+### Comprobar el seguimiento con el perfil ya importado
+
+Abre **Seguimiento 6DoF → Probar seguimiento en este teléfono → Iniciar prueba**. Puedes apagar la PC. Apoya el móvil con la cámara mirando una escena iluminada con detalles, mantenlo quieto un momento y haz un movimiento corto. Cuando se habilite **Poner a cero**, púlsalo, desliza el teléfono 30 cm, vuelve a la marca inicial y gíralo en el sitio. El valor grande mide la distancia recta desde la marca. X, Y y Z muestran el desplazamiento en los ejes locales del mundo de seguimiento.
+
+Pulsa **Terminar prueba → Guardar informe sin imágenes**. El informe incluye sensores, antigüedad de las imágenes y cambios de estado. Si la posición sigue sin inicializar, también puedes guardar ese resultado. Si el desplazamiento local funciona y el salto aparece en SteamVR, compara después una sesión conectada con el mismo perfil y montaje.
+
+Para comparar los mandos, abre **Mandos por cámara** en el visor, despliega su diagnóstico y comprueba primero el modo de cámara del visor y luego el de cámara compartida de OpenVINS. Con cada mano, acércala, estira el brazo, sácala del encuadre, pulsa **Marcar regreso** e introdúcela. Repite diez veces. **Medir profundidad (2 s)** registra cuánto varía la estimación con la mano quieta. La entrega indicada corresponde al envío al controlador desde Windows.
+
+### Grabar un patrón
 
 En **Seguimiento 6DoF → Grabar calibración de cámara**, deja la cámara trasera y los FPS que quieras mantener en el perfil. Con el patrón fijo y bien iluminado, pulsa **Iniciar grabación**. Cuando aparezca la vista previa, inclina y gira el teléfono sobre los tres ejes, muévelo a los lados y cambia la distancia. Mantén el patrón nítido en la imagen y anota cuánto mide de borde a borde un cuadrado negro. La captura dura como máximo 75 segundos. Pulsa **Guardar ZIP** y elige una carpeta local. La captura funciona sin PC conectada y se guarda en el teléfono hasta que el usuario exporte una copia.
 

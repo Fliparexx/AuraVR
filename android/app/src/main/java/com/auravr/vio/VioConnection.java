@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.auravr.vio;
 
-import android.net.Uri;
 import java.net.URI;
+import java.net.URLDecoder;
+import java.util.HashMap;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.cert.CertificateException;
@@ -30,18 +31,30 @@ final class VioConnection {
 
     static VioConnection parse(String link) {
         try {
-            Uri uri = Uri.parse(link.trim());
-            if ("auravr".equals(uri.getScheme()) && "connect".equals(uri.getAuthority()) &&
-                (uri.getPath() == null || uri.getPath().isEmpty()) && uri.getFragment() == null)
-                return wireless(uri.getQueryParameter("server"), uri.getQueryParameter("key"), uri.getQueryParameter("pin"));
-
-            String fragment = uri.getEncodedFragment();
+            if (link == null || link.length() > 2048) throw new IllegalArgumentException();
+            URI uri = URI.create(link.trim());
+            if ("auravr".equals(uri.getScheme()) && "connect".equals(uri.getRawAuthority()) &&
+                "".equals(uri.getRawPath()) && uri.getRawQuery() != null && uri.getRawFragment() == null) {
+                var params = new HashMap<String, String>();
+                for (String field : uri.getRawQuery().split("&")) {
+                    String[] pair = field.split("=", 2);
+                    if (pair.length != 2 || params.put(pair[0], URLDecoder.decode(pair[1], "UTF-8")) != null)
+                        throw new IllegalArgumentException();
+                }
+                if (params.size() != 3) throw new IllegalArgumentException();
+                return wireless(params.get("server"), params.get("key"), params.get("pin"));
+            }
+            if ("http".equals(uri.getScheme()) && ("localhost".equals(uri.getHost()) || "127.0.0.1".equals(uri.getHost()))
+                && uri.getUserInfo() == null && (uri.getRawPath().isEmpty() || "/".equals(uri.getRawPath()))
+                && uri.getRawQuery() == null && uri.getRawFragment() == null && uri.getPort() >= 1 && uri.getPort() <= 65535)
+                return usb(uri.getPort());
+            String fragment = uri.getRawFragment();
             if (fragment != null && fragment.matches("vio=[0-9a-f]{64}\\.[0-9a-f]{64}"))
-                return wireless(uri.buildUpon().fragment(null).build().toString(), fragment.substring(4, 68), fragment.substring(69));
-        } catch (IllegalArgumentException ignored) {
+                return wireless(uri.toString().split("#", 2)[0], fragment.substring(4, 68), fragment.substring(69));
+        } catch (IllegalArgumentException | java.io.UnsupportedEncodingException ignored) {
             // Present the same message for malformed and unsupported links.
         }
-        throw new IllegalArgumentException("Escanea el QR de AuraVR en la PC o pega su enlace completo de conexión Wi-Fi.");
+        throw new IllegalArgumentException("Inicia el servidor en Windows y escanea su QR actual, o pega el enlace completo de «Copiar URL».");
     }
 
     private static VioConnection wireless(String server, String key, String pin) {
@@ -60,6 +73,12 @@ final class VioConnection {
 
     boolean wireless() { return pin != null; }
     String server() { return server; }
+    String pairingKey() { return key; }
+    Request infoRequest() {
+        var request = new Request.Builder().url(server + "/api/info");
+        if (wireless()) request.header("Authorization", "Bearer " + key);
+        return request.build();
+    }
     String viewerUrl() { return server + "/" + (wireless() ? "#vio=" + key + "." + pin : ""); }
 
     Request request() {

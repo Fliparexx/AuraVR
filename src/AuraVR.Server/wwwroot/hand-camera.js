@@ -1,7 +1,7 @@
 'use strict';
 
 class AuraHandCamera {
-  constructor(onHands, onStatus, onLens = () => {}) {
+  constructor(onHands, onStatus, onLens = () => {}, onFrame = () => {}) {
     this.onHands = onHands;
     this.onStatus = onStatus;
     this.session = null;
@@ -11,6 +11,7 @@ class AuraHandCamera {
     this.useNative = false;
     this.wideFov = 120;
     this.onLens = onLens;
+    this.onFrame = onFrame;
   }
 
   get active() { return this.session !== null; }
@@ -109,19 +110,20 @@ class AuraHandCamera {
     }
   }
 
-  queueNativeFrame(payload, capturedAt, focalPerWidth) {
+  queueNativeFrame(payload, capturedAt, focalPerWidth, detectionOnly = false) {
     const session = this.session;
     if (!session?.native || session.recovering || !this.handsEnabled ||
         !Number.isFinite(capturedAt) || capturedAt <= session.lastSubmittedAt ||
         !(focalPerWidth > 0 && focalPerWidth < 5)) return;
     session.lastSubmittedAt = capturedAt;
-    session.pending = { payload, capturedAt, focalPerWidth, receivedAt: performance.now() };
+    this.onFrame();
+    session.pending = { payload, capturedAt, focalPerWidth, receivedAt: performance.now(), detectionOnly };
     void this.processNativeFrame(session);
   }
 
   async processNativeFrame(session) {
     if (this.session !== session || session.recovering || !session.ready || session.reading || !session.pending) return;
-    const { payload, capturedAt, receivedAt, focalPerWidth } = session.pending;
+    const { payload, capturedAt, receivedAt, focalPerWidth, detectionOnly } = session.pending;
     session.pending = null;
     if (performance.now() - receivedAt > 260) return;
     session.reading = true;
@@ -141,6 +143,7 @@ class AuraHandCamera {
         return;
       }
       session.receivedAt = receivedAt;
+      session.detectionOnly = detectionOnly;
       session.worker.postMessage({ type: 'frame', image, capturedAt, focalPerWidth,
         swapHands: this.swapHands, handsEnabled: this.handsEnabled }, [image]);
     } catch (error) {
@@ -168,7 +171,7 @@ class AuraHandCamera {
         session.frameErrors = 0;
         session.reading = false;
         if (session.native) {
-          if (this.handsEnabled) this.onHands(data.hands, data.capturedAt, false, data.coastingHands, session.receivedAt);
+          if (this.handsEnabled) this.onHands(data.hands, data.capturedAt, false, data.coastingHands, session.receivedAt, session.detectionOnly);
           void this.processNativeFrame(session);
         } else this.receiveLocalHands(session, data);
       } else if (data.type === 'skipped') {
@@ -307,6 +310,7 @@ class AuraHandCamera {
       return;
     }
     session.mediaTime = camera.currentTime;
+    this.onFrame();
     session.lastMediaAt = capturedAt;
     session.reading = true;
     this.arm(session, 3500);

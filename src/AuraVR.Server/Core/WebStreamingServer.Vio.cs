@@ -40,12 +40,13 @@ public partial class WebStreamingServer
     private static string ClientAddress(IPAddress? address) =>
         (address?.IsIPv4MappedToIPv6 == true ? address.MapToIPv4() : address)?.ToString() ?? "";
 
-    public string BuildViewerPairingUrl(string httpsUrl)
+    public string BuildViewerPairingUrl(string httpsUrl, bool androidApp = false)
     {
         var pairing = _vioPairing;
         if (!_running || pairing is null ||
             !Uri.TryCreate(httpsUrl, UriKind.Absolute, out var viewer) || viewer.Scheme != Uri.UriSchemeHttps ||
             viewer.IsLoopback) return httpsUrl;
+        if (androidApp) return $"auravr://connect?server={Uri.EscapeDataString(viewer.GetLeftPart(UriPartial.Authority))}&key={pairing.Key}&pin={pairing.CertificatePin}";
         return new UriBuilder(viewer) { Fragment = $"vio={pairing.Key}.{pairing.CertificatePin}" }.Uri.AbsoluteUri;
     }
 
@@ -232,9 +233,16 @@ public partial class WebStreamingServer
         {
             if (!CameraControllersAllowed || !_vioHandClient.HasValue ||
                 !VioCaptureTimeline.TryReadFrame(packet, out double captureMs) || captureMs <= _lastVioFrameStamp) return;
-            if (_vioTimeline.TryGet(captureMs, now, out var frame))
-                OfferVioFrame(frame, packet.ToArray());
-            else if (_pendingVioFrame is not { } queued || captureMs >= queued.CaptureMs)
+            if (packet[1] == 0 && _vioTimeline.TryGet(captureMs, now, out var frame))
+                OfferVioFrame(frame.CaptureMs, frame.LocalCaptureMs, packet.ToArray());
+            else if (_clients.TryGetValue(_vioHandClient.Value, out var subscriber) && subscriber.DetectionFrames)
+            {
+                // Android can still be tracking when Windows has expired or rejected that exact pose.
+                var searchImage = packet.ToArray();
+                searchImage[1] = 1;
+                OfferVioFrame(captureMs, now, searchImage);
+            }
+            else if (packet[1] == 0 && (_pendingVioFrame is not { } queued || captureMs >= queued.CaptureMs))
                 _pendingVioFrame = (captureMs, packet.ToArray());
             return;
         }
@@ -263,7 +271,8 @@ public partial class WebStreamingServer
         if (_pendingVioFrame is { } pending && pending.CaptureMs <= observed.CaptureMs)
         {
             _pendingVioFrame = null;
-            if (_vioTimeline.TryGet(pending.CaptureMs, now, out var match)) OfferVioFrame(match, pending.Packet);
+            if (_vioTimeline.TryGet(pending.CaptureMs, now, out var match))
+                OfferVioFrame(match.CaptureMs, match.LocalCaptureMs, pending.Packet);
         }
     }
 
@@ -334,19 +343,19 @@ public partial class WebStreamingServer
             _cameraHands.ReceiveVio(packet, _vioTimeline, now);
     }
 
-    private void OfferVioFrame(VioCapturePose pose, byte[] packet)
+    private void OfferVioFrame(double stamp, double localTime, byte[] packet)
     {
         if (_vioHandClient is not Guid id || !_clients.TryGetValue(id, out var session) ||
             !CameraControllersAllowed || !IsVioViewer(session)) return;
-        var interval = pose.CaptureMs - _lastVioFrameStamp;
+        var interval = stamp - _lastVioFrameStamp;
         if (interval <= 0) return;
         if (interval is >= 5 and <= 1000)
         {
             var rate = 1000 / interval;
             _vioCameraFps = _vioCameraFps > 0 ? .8 * _vioCameraFps + .2 * rate : rate;
         }
-        _lastVioFrameStamp = pose.CaptureMs;
-        _lastVioFrameTime = pose.LocalCaptureMs;
+        _lastVioFrameStamp = stamp;
+        _lastVioFrameTime = localTime;
         Interlocked.Exchange(ref session.PendingVioFrame, packet);
         session.WakeSender();
     }

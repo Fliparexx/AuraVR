@@ -70,12 +70,17 @@
                         <TextBlock Text="CONEXIÓN CON EL MÓVIL" FontSize="12" FontWeight="Bold" Foreground="#A5B4FC" Margin="0,0,0,8"/>
 
                         <ComboBox x:Name="CmbNetwork" SelectionChanged="CmbNetwork_SelectionChanged" Margin="0,0,0,10"/>
+                        <ComboBox x:Name="CmbQrMode" SelectedIndex="0" SelectionChanged="CmbQrMode_SelectionChanged"
+                                  AutomationProperties.Name="Destino del QR" Margin="0,0,0,6">
+                            <ComboBoxItem Content="QR para la app Android"/>
+                            <ComboBoxItem Content="QR para navegador"/>
+                        </ComboBox>
 
-                        <Border Background="White" CornerRadius="10" Padding="8" HorizontalAlignment="Center" Margin="0,2,0,10">
+                        <Border x:Name="QrFrame" Background="White" CornerRadius="10" Padding="8" HorizontalAlignment="Center" Margin="0,2,0,10">
                             <Image x:Name="ImgQr" Width="170" Height="170" Stretch="Uniform"/>
                         </Border>
 
-                        <TextBlock Text="Escanea el QR con el móvil" FontSize="11" Foreground="{StaticResource TextMuted}" HorizontalAlignment="Center"/>
+                        <TextBlock x:Name="TxtQrHint" FontSize="11" TextWrapping="Wrap" TextAlignment="Center" Foreground="{StaticResource TextMuted}"/>
                         <TextBox x:Name="TxtHttpsUrl" IsReadOnly="True" TextAlignment="Center" FontWeight="SemiBold"
                                  Margin="0,4,0,4" FontSize="12"/>
                         <TextBox x:Name="TxtHttpUrl" IsReadOnly="True" TextAlignment="Center"
@@ -87,7 +92,7 @@
                                 <ColumnDefinition Width="6"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
-                            <Button Grid.Column="0" Content="Copiar URL" Click="BtnCopyUrl_Click" FontSize="11.5"/>
+                            <Button x:Name="BtnCopyUrl" Grid.Column="0" Content="Copiar URL" Click="BtnCopyUrl_Click" FontSize="11.5"/>
                             <Button Grid.Column="2" Content="Cable USB (ADB)" Click="BtnAdbUsb_Click" FontSize="11.5"/>
                         </Grid>
                         <TextBlock Text="Tip: También puedes activar 'Anclaje USB' (USB Tethering) en Android para latencia mínima."

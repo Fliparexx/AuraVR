@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="196" height="48" viewBox="0 0 196 48" role="img" aria-labelledby="title">
+  <title id="title">Descargar el servidor para Windows x64</title>
+  <rect x="1" y="1" width="194" height="46" rx="10" fill="#182739" stroke="#6ed6bd" stroke-width="2"/>
+  <g fill="none" stroke="#9cebcf" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="15" y="14" width="23" height="16" rx="2"/>
+    <path d="M26.5 30v4m-5 0h10"/>
+  </g>
+  <g font-family="Segoe UI,Arial,sans-serif">
+    <text x="50" y="19" fill="#9cebcf" font-size="11">Descargar servidor</text>
+    <text x="50" y="36" fill="#ffffff" font-size="16" font-weight="700">Windows x64 · ZIP</text>
+  </g>
+</svg>

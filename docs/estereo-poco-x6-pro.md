@@ -1,8 +1,11 @@
 # Viabilidad futura de visión estéreo en el POCO X6 Pro
 
+[← Portada de AuraVR](../README.md) · [Seguimiento actual con una cámara](seguimiento-6dof.md) · [Comprobación en el teléfono](#comprobación-pasiva-en-el-teléfono)
+
 La cámara principal de 64 MP y la ultra gran angular de 8 MP forman un par candidato. Xiaomi anuncia 120° para la ultra gran angular, además de una tercera cámara macro de 2 MP. Los modos de grabación de la ficha, entre ellos 4K a 24/30 FPS y 1080p a 30/60 FPS, describen el producto. El acceso simultáneo de terceros, las resoluciones, la cadencia conjunta y el campo de visión entregado a Camera2 quedan pendientes de medir en la unidad y la versión de HyperOS del usuario. [Ficha del POCO X6 Pro](https://www.mi.com/global/product/poco-x6-pro/specs/)
 
-**Decisión.** Merece la pena una auditoría pasiva de Camera2. La implementación estéreo queda pendiente de demostrar que la aplicación puede recibir las dos imágenes del par, que la calibración y la sincronización sirven para manos en movimiento y que el coste sostenido se justifica frente a la estimación monocular. Esta etapa documenta la evaluación y el diseño futuro.
+> [!NOTE]
+> **Estado del proyecto: investigación.** AuraVR usa una cámara trasera para seguir las manos. Antes de añadir una segunda, hay que comprobar en el POCO si Camera2 entrega ambas imágenes a la vez, con qué desfase y si la profundidad mejora lo suficiente para justificar el consumo durante una partida.
 
 ## Qué puede comprobarse en Android
 

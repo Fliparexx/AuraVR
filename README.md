@@ -7,7 +7,7 @@
 [![Descargar el servidor para Windows x64 (ZIP)](docs/imagenes/descarga-windows.svg)](https://github.com/Fliparexx/AuraVR/releases/download/v0.4.3/AuraVR-v0.4.3-win-x64.zip)
 [![Descargar la app para Android ARM64 (APK)](docs/imagenes/descarga-android.svg)](https://github.com/Fliparexx/AuraVR/releases/download/v0.4.3/AuraVR-VIO-v0.4.3-android-arm64.apk)
 
-[Primeros pasos](#empezar) · [Gestos de las manos](#mandos-por-cámara-en-steamvr) · [Configurar 6DoF](docs/seguimiento-6dof.md) · [Novedades de la versión 0.4.3](https://github.com/Fliparexx/AuraVR/releases/tag/v0.4.3)
+[Ver capturas](#capturas-de-auravr) · [Primeros pasos](#empezar) · [Gestos de las manos](#mandos-por-cámara-en-steamvr) · [Configurar 6DoF](docs/seguimiento-6dof.md) · [Novedades de la versión 0.4.3](https://github.com/Fliparexx/AuraVR/releases/tag/v0.4.3)
 
 </div>
 
@@ -16,6 +16,18 @@ Coloca tu teléfono en un visor Cardboard, escanea el QR de AuraVR y abre tu jue
 | 🎮 La imagen | 🖐️ Tus manos | 🧭 El visor |
 | --- | --- | --- |
 | Ajusta la transmisión H.264 hasta 4K, el bitrate y la nitidez. | La cámara trasera convierte cada mano en un mando independiente. Junta pulgar e índice para disparar y cierra el puño para agarrar. | Mira alrededor con el giroscopio. Con la app Android y una calibración cámara–IMU válida, OpenVINS añade seguimiento posicional 6DoF. |
+
+## Capturas de AuraVR
+
+**En Windows** eliges la resolución, los FPS y la nitidez antes de iniciar el servidor. La captura muestra el panel de vídeo en reposo, con la dirección de red oculta.
+
+[![Servidor de Windows con los ajustes de resolución, bitrate, nitidez y audio](docs/imagenes/servidor-windows.png)](docs/imagenes/servidor-windows.png)
+
+**En Android** pulsas **Escanear QR de la PC** para vincular el teléfono por Wi-Fi. Desde esta pantalla también puedes abrir el visor o probar el seguimiento 6DoF. Captura de la interfaz de AuraVR 0.4.3 en un emulador Android.
+
+<p align="center">
+  <a href="docs/imagenes/conexion-android.png"><img src="docs/imagenes/conexion-android.png" width="320" alt="Pantalla inicial de Android con el botón Abrir visor, la conexión Wi-Fi y los controles de seguimiento 6DoF"></a>
+</p>
 
 ## Empezar
 

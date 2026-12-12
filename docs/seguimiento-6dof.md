@@ -1,5 +1,7 @@
 # AuraVR VIO en Android y SteamVR
 
+[← Portada de AuraVR](../README.md) · [Preparar el teléfono](../android/README.md#preparar-el-teléfono) · [Prueba de movimiento](#prueba-física-en-el-poco)
+
 El componente Android usa **OpenVINS**, un estimador visual-inercial. Camera2 aporta imágenes de la habitación y Android aporta las muestras del giroscopio y el acelerómetro. El estimador usa rasgos naturales para actualizar la pose en metros. La escala exige calibración, inicialización y movimiento suficiente para observar los acelerómetros. Los límites prácticos incluyen la deriva de posición durante rutas largas, la pérdida de rasgos con poca luz o desenfoque y las condiciones de reinicialización del filtro. [OpenVINS Mobile](https://github.com/goldbattle/open_vins_mobile) · [Calibración de OpenVINS](https://docs.openvins.com/gs-calibration.html)
 
 El APK usa Android NDK y las dependencias C++ de OpenVINS Mobile. OpenVINS y la aplicación en la que se integra se distribuyen bajo GPLv3. El servidor Windows sigue siendo un proceso separado y recibe paquetes por WebSocket. El APK, su código fuente correspondiente y las dependencias fijadas deben mantenerse juntos al preparar una distribución. [Licencia de OpenVINS Mobile](https://github.com/goldbattle/open_vins_mobile/blob/restructure/LICENSE)
@@ -19,6 +21,21 @@ Usa un perfil medido para el ID físico de cámara, la resolución, el recorte y
 **El POCO X6 Pro requiere verificación en la unidad física.** Comprueba que la lente pueda entregar la resolución calibrada, que Camera2 exponga el reloj requerido y que las muestras de IMU lleguen con cadencia suficiente. La configuración inicial de una cámara es un punto de partida para medir carga, cadencia y temperatura con manos y streaming activos.
 
 ## Pose, manos y temporización
+
+Una sola captura alimenta dos recorridos. Al activar la cámara compartida, Windows usa la hora del fotograma para colocar la cabeza y cada mano en el mismo espacio de SteamVR.
+
+```mermaid
+flowchart TD
+    cam["Cámara trasera"] --> vio["OpenVINS"]
+    imu["Giroscopio y acelerómetro"] --> vio
+    cam --> hands["MediaPipe · dedos y gestos"]
+    vio --> pose["Pose de cámara en el instante de captura"]
+    pose --> eyes["Aplicar la distancia de la cámara a los ojos"]
+    pose --> sync["Situar cada mano en ese mismo instante"]
+    hands --> sync
+    eyes --> hmd["SteamVR · visor"]
+    sync --> controllers["SteamVR · mandos"]
+```
 
 - Android captura una vez y alimenta OpenVINS. Al activar los mandos nativos, la imagen que recibe MediaPipe procede de esa misma captura. El flujo de juego de SteamVR sigue por su WebSocket de vídeo y audio habitual.
 - En Wi-Fi, el QR comparte una clave temporal y la huella TLS del servidor. Android publica por WSS y Windows solo devuelve los fotogramas de manos al visor autenticado en la misma dirección de red que el Android. El modo USB mantiene el túnel local.

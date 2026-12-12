@@ -1,16 +1,14 @@
 # AuraVR VIO para Android
 
+[← Portada de AuraVR](../README.md) · [Configurar el teléfono](#preparar-el-teléfono) · [Probar las manos](#probar-movimientos-rápidos-con-la-cámara-compartida)
+
+| En la PC | En el teléfono | Dentro del visor |
+| --- | --- | --- |
+| Inicia el servidor y elige **QR para la app Android**. | Abre AuraVR, pulsa **Escanear QR de la PC** y apunta al monitor. | Pulsa **Entrar en modo VR** y coloca el teléfono en horizontal. |
+
+Si es tu primera instalación, descarga el **APK ARM64** y el **ZIP para Windows x64**. [Descargas oficiales](https://github.com/Fliparexx/AuraVR/releases/latest)
+
 El botón **Abrir visor** muestra el juego de AuraVR dentro de la app, en horizontal. También puedes abrirlo en Chrome. El seguimiento 6DoF es opcional y se puede activar desde Windows. Cuando lo inicias en Android, Camera2 alimenta OpenVINS con imágenes de la cámara trasera y muestras de la IMU. Un servicio en primer plano mantiene el seguimiento al pasar al visor y puede compartir imágenes con los mandos.
-
-## Compilar
-
-Instala JDK 17, Git, Android SDK Platform 34 y Build Tools 34.0.0, NDK 26.1.10909125, CMake 3.22.1 y Platform-Tools. Define `JAVA_HOME` y `ANDROID_HOME` si las herramientas no están configuradas. Desde la raíz de AuraVR ejecuta:
-
-```powershell
-.\android\Build.ps1
-```
-
-El script prepara [OpenVINS Mobile en la revisión fijada](https://github.com/goldbattle/open_vins_mobile/tree/f0c465695c67c0eac786f4edf83a68109a6a58a9) y su [submódulo OpenVINS](https://github.com/rpng/open_vins/tree/6b4abfd2c9be2cdfbaf329efcb8d8cb219c6955f). El resultado para ARM64 está en `android/app/build/outputs/apk/debug/app-debug.apk`. La aplicación y este código de integración Android se distribuyen bajo la [GPLv3](LICENSE). Para reconstruir el APK se necesitan estos archivos y las dos revisiones fijadas.
 
 ## Preparar el teléfono
 
@@ -61,3 +59,13 @@ python android/tools/calibration_capture.py AuraVR-calibracion.zip --kalibr buil
 ```
 
 El validador muestra la cobertura de ambos sensores y los cambios que haya reportado Camera2. La exportación conserva las marcas de tiempo del hardware. Todavía se debe ajustar y validar el perfil con la medida real del patrón. Para caracterizar la deriva de la IMU en reposo se necesita una medición aparte, con el teléfono quieto. Guarda localmente las capturas, que pueden mostrar el entorno del usuario.
+
+## Compilar
+
+Instala JDK 17, Git, Android SDK Platform 34 y Build Tools 34.0.0, NDK 26.1.10909125, CMake 3.22.1 y Platform-Tools. Define `JAVA_HOME` y `ANDROID_HOME` si las herramientas no están configuradas. Desde la raíz de AuraVR ejecuta:
+
+```powershell
+.\android\Build.ps1
+```
+
+El script prepara [OpenVINS Mobile en la revisión fijada](https://github.com/goldbattle/open_vins_mobile/tree/f0c465695c67c0eac786f4edf83a68109a6a58a9) y su [submódulo OpenVINS](https://github.com/rpng/open_vins/tree/6b4abfd2c9be2cdfbaf329efcb8d8cb219c6955f). El resultado para ARM64 está en `android/app/build/outputs/apk/debug/app-debug.apk`. La aplicación y este código de integración Android se distribuyen bajo la [GPLv3](LICENSE). Para reconstruir el APK se necesitan estos archivos y las dos revisiones fijadas.

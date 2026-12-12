@@ -17,7 +17,7 @@ set(msckf core/VioManager.cpp core/VioManagerHelper.cpp state/Propagator.cpp sta
 list(TRANSFORM core PREPEND "${ov}/ov_core/src/")
 list(TRANSFORM init PREPEND "${ov}/ov_init/src/")
 list(TRANSFORM msckf PREPEND "${ov}/ov_msckf/src/")
-add_library(auravr_vio SHARED vio.cpp ${core} ${init} ${msckf})
+add_library(auravr_vio SHARED vio.cpp palm_motion.cpp ${core} ${init} ${msckf})
 target_include_directories(auravr_vio SYSTEM PRIVATE "${ov}/ov_core/src" "${ov}/ov_init/src"
     "${ov}/ov_msckf/src" "${opencv}/jni/include" "${deps}/eigen3" "${boost}/include")
 target_compile_features(auravr_vio PRIVATE cxx_std_17)

@@ -11,17 +11,40 @@ export class HandTrial {
     if (this.mode === mode) return;
     if (this.pending) this.finish('interrumpida al cambiar de cámara');
     this.mode = mode;
+    this.resetMetrics();
+  }
+
+  resetMetrics() {
     this.frames = this.results = 0;
+    this.firstFrame = this.firstResult = null;
+    this.maxInterval = this.maxResultGap = this.restarts = 0;
+    this.processing = [];
+    this.sampleIndex = 0;
+    this.confirmed = [0, 0];
     this.frameTime = this.resultTime = -Infinity;
     this.visible = [false, false];
   }
 
   frame(now) {
+    this.firstFrame ??= now;
+    if (this.frames) this.maxInterval = Math.max(this.maxInterval, now - this.frameTime);
     this.frames++;
     this.frameTime = now;
   }
 
-  observe(hands, now) {
+  processingP95() {
+    const sorted = [...this.processing].sort((a,b) => a-b);
+    return sorted.length ? Math.round(sorted[Math.ceil(.95 * sorted.length)-1]) : "—";
+  }
+
+  observe(hands, now, processingMs) {
+    if (Number.isFinite(processingMs) && processingMs >= 0) {
+      this.processing[this.sampleIndex] = processingMs;
+      this.sampleIndex = (this.sampleIndex + 1) % 120;
+    }
+    this.firstResult ??= now;
+    hands.forEach((hand, i) => { if (hand) this.confirmed[i]++; });
+    if (this.results) this.maxResultGap = Math.max(this.maxResultGap, now-this.resultTime);
     this.results++;
     this.resultTime = now;
     this.visible = hands.map(Boolean);

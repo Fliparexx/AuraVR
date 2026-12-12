@@ -1,6 +1,18 @@
-# AuraVR 2K
+<div align="center">
 
-Usa un teléfono con giroscopio como visor Cardboard para SteamVR en Windows. AuraVR también transmite el monitor o una ventana para jugar títulos de PC convencionales.
+# ✦ AuraVR 2K
+
+**Tu PC renderiza el juego. Tu teléfono te lleva dentro.**
+
+[Descargar para Windows x64](https://github.com/Fliparexx/AuraVR/releases/download/v0.4.3/AuraVR-v0.4.3-win-x64.zip) · [Instalar en Android ARM64](https://github.com/Fliparexx/AuraVR/releases/download/v0.4.3/AuraVR-VIO-v0.4.3-android-arm64.apk) · [Novedades de la versión 0.4.3](https://github.com/Fliparexx/AuraVR/releases/tag/v0.4.3)
+
+</div>
+
+Coloca tu teléfono en un visor Cardboard, escanea el QR de AuraVR y abre tu juego en SteamVR. La imagen estereoscópica y el audio viajan por Wi-Fi desde Windows. También puedes transmitir un monitor o una ventana para jugar en pantalla grande dentro del visor.
+
+| 🎮 La imagen | 🖐️ Tus manos | 🧭 El visor |
+| --- | --- | --- |
+| Ajusta la transmisión H.264 hasta 4K, el bitrate y la nitidez. | La cámara trasera convierte cada mano en un mando independiente. Junta pulgar e índice para disparar y cierra el puño para agarrar. | Mira alrededor con el giroscopio. Con la app Android y una calibración cámara–IMU válida, OpenVINS añade seguimiento posicional 6DoF. |
 
 ## Empezar
 
@@ -39,7 +51,7 @@ La transmisión está disponible en la red local mientras el servidor está acti
 | Gesto | Control en SteamVR |
 | --- | --- |
 | Juntar el pulgar y el índice | Gatillo |
-| Cerrar el medio, el anular y el meñique | Agarre |
+| Cerrar el puño (o tres dedos con el agarre clásico activado) | Agarre |
 | Juntar el pulgar y el dedo medio | X / A |
 | Juntar el pulgar y el anular | Y / B |
 | Juntar el pulgar y el meñique y desplazar la mano | Joystick |

@@ -89,9 +89,14 @@
         </div>
         <p id="lensStatus" class="status-line" role="status"></p>
         <label><input id="swapHands" type="checkbox" /> Intercambiar manos izquierda y derecha</label>
+        <label><input id="threeFingerGrip" type="checkbox" /> Agarre clásico con tres dedos</label>
         <p id="handStatus" class="status-line" role="status">Activa Permitir mandos por cámara en AuraVR para Windows.</p>
         <details id="handTrial">
           <summary>Diagnóstico de manos</summary>
+          <label id="palmMotionLabel" hidden><input type="checkbox" id="palmMotion" /> Probar OpenCV con la cámara compartida</label>
+          <label id="fastPalmLabel" hidden>Frecuencia de cámara compartida <select id="fastPalm"><option value="15">15 FPS</option><option value="30">30 FPS</option><option value="60">Hasta 60 FPS</option></select></label>
+          <label><input id="armAssist" type="checkbox" checked /> Usar los brazos para buscar las manos</label>
+          <p id="armStatus" class="status-line"></p>
           <p id="handTrialStats" class="status-line"></p>
           <label for="handTrialSide">Mano que quieres medir</label>
           <select id="handTrialSide"><option>Izquierda</option><option>Derecha</option></select>
@@ -99,11 +104,12 @@
           <button id="handTrial-regreso" class="sec-btn" type="button">Marcar regreso</button>
           <button id="handTrial-profundidad" class="sec-btn" type="button">Medir profundidad (2 s)</button>
           <p id="handTrialHint" class="status-line" role="status"></p>
+          <button id="copyHandReport" class="sec-btn" type="button">Copiar informe de manos</button>
           <pre id="handTrialLog" style="white-space:pre-wrap;max-height:10rem;overflow:auto"></pre>
         </details>
         <ul class="gesture-help">
           <li>Une el pulgar con el índice para el gatillo, con el medio para X/A o con el anular para Y/B.</li>
-          <li>Cierra el medio, el anular y el meñique para agarrar.</li>
+          <li>Cierra el puño para agarrar. Con el agarre clásico bastan el medio, el anular y el meñique.</li>
           <li>Une pulgar y meñique y mueve la mano para usar el joystick. Mantén la pinza y dobla el índice para hacer clic.</li>
           <li>Mantén una V con índice y medio durante medio segundo. Izquierda para Menú, derecha para el panel de SteamVR.</li>
           <li>Apoya el pulgar sobre la base del índice para el reposapulgar táctil.</li>
@@ -114,7 +120,7 @@
     </div>
   </div>
 
-  <script src="/hand-camera.js?v=15"></script>
-  <script type="module" src="/app.js?v=20"></script>
+  <script src="/hand-camera.js?v=17"></script>
+  <script type="module" src="/app.js?v=22"></script>
 </body>
 </html>

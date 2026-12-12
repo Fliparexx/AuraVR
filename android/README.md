@@ -36,6 +36,18 @@ Pulsa **Terminar prueba → Guardar informe sin imágenes**. El informe incluye 
 
 Para comparar los mandos, abre **Mandos por cámara** en el visor, despliega su diagnóstico y comprueba primero el modo de cámara del visor y luego el de cámara compartida de OpenVINS. Con cada mano, acércala, estira el brazo, sácala del encuadre, pulsa **Marcar regreso** e introdúcela. Repite diez veces. **Medir profundidad (2 s)** registra cuánto varía la estimación con la mano quieta. La entrega indicada corresponde al envío al controlador desde Windows.
 
+### Probar movimientos rápidos con la cámara compartida
+
+En el APK, inicia la sesión con **Compartir cámara con los mandos**, abre el visor y entra en **Mandos por cámara → Diagnóstico de manos**. Haz varios barridos laterales, frena e invierte el sentido, primero con la izquierda y luego con la derecha. Guarda el informe de cada pasada antes de cambiar de opción.
+
+1. Mide con la cámara compartida a 15 FPS y OpenCV apagado.
+2. En **Frecuencia de cámara compartida**, selecciona **30 FPS** o **Hasta 60 FPS** y repite los movimientos con la misma luz. Esta opción permite enviar más imágenes de la misma sesión si el sensor, la red y el procesamiento lo permiten.
+3. Mantén la misma frecuencia y activa **Probar OpenCV con la cámara compartida** para comparar la ayuda adicional al buscar la palma. MediaPipe confirma los dedos y gestos. El flujo óptico se ejecuta localmente sobre un historial corto de imágenes en memoria.
+
+La opción de 60 FPS solicita un rango Camera2 compatible con la resolución calibrada. Compara los FPS del sensor, los recibidos y los procesados durante la partida. **Usar los brazos para buscar las manos** emplea el codo y la muñeca visibles para orientar la búsqueda. Puedes desactivarlo en ese mismo panel para comparar el rendimiento.
+
+El informe de texto incluye los resultados confirmados de cada mano, los FPS recibidos y procesados y el intervalo máximo sin recibir imágenes. El tiempo p95 mide desde que el visor recibe o selecciona la imagen hasta que tiene el resultado de las manos. El recorrido posterior hasta SteamVR se puede comprobar mediante el indicador de entrega.
+
 ### Grabar un patrón
 
 En **Seguimiento 6DoF → Grabar calibración de cámara**, deja la cámara trasera y los FPS que quieras mantener en el perfil. Con el patrón fijo y bien iluminado, pulsa **Iniciar grabación**. Cuando aparezca la vista previa, inclina y gira el teléfono sobre los tres ejes, muévelo a los lados y cambia la distancia. Mantén el patrón nítido en la imagen y anota cuánto mide de borde a borde un cuadrado negro. La captura dura como máximo 75 segundos. Pulsa **Guardar ZIP** y elige una carpeta local. La captura funciona sin PC conectada y se guarda en el teléfono hasta que el usuario exporte una copia.

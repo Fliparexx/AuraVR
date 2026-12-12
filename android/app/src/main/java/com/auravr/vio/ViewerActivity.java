@@ -45,6 +45,8 @@ public final class ViewerActivity extends Activity {
     public static final String EXTRA_VIEWER_LINK = "com.auravr.vio.VIEWER_LINK";
     private static final int CAMERA_PERMISSION = 152;
 
+    private static final int SAVE_HAND_REPORT = 153;
+    private String pendingHandReport;
     private FrameLayout root;
     private WebView viewer;
     private LinearLayout messagePanel;
@@ -62,6 +64,7 @@ public final class ViewerActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (state != null) pendingHandReport = state.getString("pendingHandReport");
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
         root.setKeepScreenOn(true);
@@ -190,6 +193,19 @@ public final class ViewerActivity extends Activity {
         CookieManager.getInstance().setAcceptThirdPartyCookies(viewer, false);
         viewer.setWebViewClient(new ViewerClient());
         viewer.setWebChromeClient(new ViewerChrome());
+        androidx.webkit.WebViewCompat.addWebMessageListener(viewer, "AuraHandReport",
+            java.util.Collections.singleton(ViewerTransport.ORIGIN), (v, message, origin, mainFrame, reply) -> {
+                if (!mainFrame || pendingHandReport != null ||
+                    message.getType() != androidx.webkit.WebMessageCompat.TYPE_STRING) return;
+                String report = message.getData();
+                if (report == null || report.length() > 16000) return;
+                pendingHandReport = report;
+                android.content.Intent save = new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
+                    .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("text/plain")
+                    .putExtra(android.content.Intent.EXTRA_TITLE, "AuraVR-mandos.txt");
+                try { startActivityForResult(save, SAVE_HAND_REPORT); }
+                catch (android.content.ActivityNotFoundException e) { pendingHandReport = null; }
+            });
         transport = new ViewerTransport(viewer, network, connection);
         root.addView(viewer, 0, new FrameLayout.LayoutParams(-1, -1));
     }
@@ -208,6 +224,7 @@ public final class ViewerActivity extends Activity {
             String path = url.getEncodedPath();
             if (viewerOrigin(url) && "GET".equals(request.getMethod()) && path != null &&
                 path.matches("/[a-zA-Z0-9_./-]*") && !path.contains("..")) {
+                if (path.equals("/palm-motion")) return PalmMotion.request(url);
                 String file = path.equals("/") ? "/index.html" : path;
                 String mime = file.endsWith(".js") || file.endsWith(".mjs") ? "text/javascript" :
                     file.endsWith(".wasm") ? "application/wasm" : file.endsWith(".css") ? "text/css" :
@@ -340,6 +357,25 @@ public final class ViewerActivity extends Activity {
         super.onPause();
     }
 
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putString("pendingHandReport", pendingHandReport);
+    }
+
+    @Override protected void onActivityResult(int code, int result, android.content.Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code != SAVE_HAND_REPORT) return;
+        String report = pendingHandReport;
+        pendingHandReport = null;
+        if (result != RESULT_OK || data == null || data.getData() == null || report == null) return;
+        try (java.io.OutputStream out = getContentResolver().openOutputStream(data.getData(), "wt")) {
+            if (out == null) throw new IOException();
+            out.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (IOException | SecurityException e) {
+            android.widget.Toast.makeText(this, "No se pudo guardar el informe.", android.widget.Toast.LENGTH_LONG).show();
+        }
+    }
+
     @Override protected void onDestroy() {
         if (probe != null) probe.cancel();
         if (transport != null) transport.close();
@@ -352,6 +388,8 @@ public final class ViewerActivity extends Activity {
             viewer.destroy();
             viewer = null;
         }
+        PalmMotion.enable(false);
+        PalmMotion.shareFps = 15;
         super.onDestroy();
     }
 

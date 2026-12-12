@@ -4,10 +4,10 @@
 
 **Tu PC renderiza el juego. Tu teléfono te lleva dentro.**
 
-[![Descargar el servidor para Windows x64 (ZIP)](docs/imagenes/descarga-windows.svg)](https://github.com/Fliparexx/AuraVR/releases/download/v0.4.5/AuraVR-v0.4.5-win-x64.zip)
+[![Descargar el servidor para Windows x64 (ZIP)](docs/imagenes/descarga-windows.svg)](https://github.com/Fliparexx/AuraVR/releases/download/v0.4.6/AuraVR-v0.4.6-win-x64.zip)
 [![Descargar la app para Android ARM64 (APK)](docs/imagenes/descarga-android.svg)](https://github.com/Fliparexx/AuraVR/releases/download/v0.4.3/AuraVR-VIO-v0.4.3-android-arm64.apk)
 
-[Ver capturas](#capturas-de-auravr) · [Primeros pasos](#empezar) · [Gestos de las manos](#mandos-por-cámara-en-steamvr) · [Webcam y 6DoF](#posición-de-cabeza-6dof) · [Novedades de la versión 0.4.5](https://github.com/Fliparexx/AuraVR/releases/tag/v0.4.5)
+[Ver capturas](#capturas-de-auravr) · [Primeros pasos](#empezar) · [Gestos de las manos](#mandos-por-cámara-en-steamvr) · [Webcam y 6DoF](#posición-de-cabeza-6dof) · [Novedades de la versión 0.4.6](https://github.com/Fliparexx/AuraVR/releases/tag/v0.4.6)
 
 </div>
 

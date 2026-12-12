@@ -69,13 +69,22 @@ public:
 
     vr::DriverPose_t GetPose() override { return CurrentPose(); }
 
-    void Publish(const AuraVRHandState& hand, bool connected, bool fresh, double age, double silence, double sampleTime) {
+    void Publish(const AuraVRHandState& hand, bool connected, bool fresh, double age, double silence,
+                 double sampleTime, bool fromPhone, const double* headPosition) {
         if (m_id == vr::k_unTrackedDeviceIndexInvalid) return;
         const bool valid = connected && fresh && (hand.flags & AURAVR_HAND_TRACKED);
         if (!valid && m_lastSampleTime == 0 && m_lastFlags == 0 && m_connected == connected) return;
         m_connected = connected;
+        // A camera change is not hand motion. Never predict from the other
+        // camera's depth, orientation or clock, even for the first frame.
+        if (valid && (fromPhone != m_fromPhone || m_relative != (headPosition != nullptr))) {
+            m_lastSampleTime = 0;
+            m_lastRenderTime = 0;
+            m_fromPhone = fromPhone;
+            m_relative = headPosition != nullptr;
+        }
         // Keep the last pose longer than the last controls if packets stop.
-        const uint32_t flags = valid && silence < 0.255 ? hand.flags : 0;
+        const uint32_t flags = valid && silence < 0.255 ? hand.flags & ~AURAVR_HAND_HEAD_RELATIVE : 0;
         const bool newSample = valid && m_lastSampleTime != sampleTime;
         const double frameTime = sampleTime + age;
         const double frameDelta = frameTime - m_lastRenderTime;
@@ -103,14 +112,17 @@ public:
             const double linearLead = PredictionLead(elapsed, std::min(horizon, 0.085 / std::max(1.0, Length(m_velocity))));
             const double angularLead = PredictionLead(elapsed, std::min(horizon, 0.20 / std::max(2.0, m_angularSpeed)));
             const double response = std::clamp(0.24 * m_sampleInterval, 0.010, 0.018);
-            const double blend = frameDelta > 0 && frameDelta < 0.12 ? -std::expm1(-frameDelta / response) : 1;
+            const double blend = m_lastRenderTime > 0 && frameDelta > 0 && frameDelta < 0.12
+                ? -std::expm1(-frameDelta / response) : 1;
             const auto target = BlendRotation(m_previousRotation, m_rotation, 1 + angularLead * m_angularLeadRate);
             m_renderRotation = BlendRotation(m_renderRotation, target, blend);
             pose.qRotation = m_renderRotation;
             for (size_t i = 0; i < m_position.size(); ++i) {
                 const double predicted = m_position[i] + m_velocity[i] * linearLead;
                 m_renderPosition[i] += blend * (predicted - m_renderPosition[i]);
-                pose.vecPosition[i] = m_renderPosition[i];
+                // The same HMD translation applies to both hands, even between
+                // phone frames. It never enters the palm velocity or depth filter.
+                pose.vecPosition[i] = m_renderPosition[i] + (headPosition ? headPosition[i] : 0.0);
             }
             m_lastRenderTime = frameTime;
         }
@@ -175,7 +187,7 @@ private:
         m_rotation = {hand.qw, hand.qx, hand.qy, hand.qz};
         m_angularLeadRate = 0;
         m_angularSpeed = 0;
-        if (elapsed >= 0.006 && elapsed <= 0.20) {
+        if (m_lastSampleTime > 0 && elapsed >= 0.006 && elapsed <= 0.20) {
             m_sampleInterval += 0.36 * (elapsed - m_sampleInterval);
             const auto& a = m_previousRotation;
             const auto& b = m_rotation;
@@ -229,6 +241,8 @@ private:
     std::array<Button, 12> m_buttons{};
     uint32_t m_lastFlags = 0;
     bool m_connected = false;
+    bool m_fromPhone = false;
+    bool m_relative = false;
     double m_lastSampleTime = 0;
     MotionVector m_position{}, m_velocity{}, m_lastVelocity{}, m_lastTurn{};
     MotionVector m_renderPosition{};

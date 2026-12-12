@@ -89,6 +89,20 @@ Cada mando se activa de forma independiente. Si pierdes una mano de vista, solo 
 
 El móvil mide la rotación. La webcam estima el desplazamiento a partir del centro de los hombros y el tamaño aparente del torso. Girar de perfil, inclinarse o tapar las caderas puede alterar la profundidad o interrumpir el seguimiento. Si se pierde el torso, se conserva el último desplazamiento y se sigue usando el giroscopio. El panel muestra la pérdida y recupera el movimiento gradualmente. La imagen se procesa en el PC.
 
+#### Brazos y piernas en SteamVR
+
+Deja marcada **Brazos y piernas en SteamVR** en el panel de la webcam. Aléjate lo suficiente para que entren los pies y las manos levantadas. La vista previa muestra el lado izquierdo en verde y el derecho en violeta. Comprueba cada extremidad por separado antes de ponerte el visor.
+
+El panel recuerda en esta PC la cámara elegida, las dos medidas y la opción de brazos y piernas. Al iniciar una sesión, revisa la distancia si has cambiado de sitio y vuelve a centrar.
+
+Con el visor conectado, AuraVR publica siete localizadores corporales. La cintura usa el identificador `AURAVR-waist`. Los pares de codos, rodillas y pies usan los sufijos `left_elbow` y `right_elbow`, `left_knee` y `right_knee`, `left_foot` y `right_foot`.
+
+Con **Manos** activado, el móvil controla por completo cada mano que detecta, incluida la profundidad, el giro y los gestos. El panel indica el origen de cada mando en **Izq.** y **Der.**. Si pierde una mano se sueltan sus botones. Tras varias imágenes sin detectarla, la webcam puede mover ese mando hasta que el teléfono vuelva a verla. El otro mando funciona de forma independiente.
+
+Marca **Manos solo del móvil** para desactivar ese relevo y mantener el resto del cuerpo en la webcam. Si el móvil pierde una mano, el mando quedará sin seguimiento tras una pausa breve. La PC recuerda esta opción.
+
+Reinicia SteamVR tras actualizar el controlador de Windows. Si el juego admite seguimiento de cuerpo completo (FBT), activa esa función y calibra el avatar siguiendo sus instrucciones. Si pide asignar localizadores, usa los identificadores anteriores. Cada juego decide qué partes anima. La profundidad y la orientación de las extremidades son estimaciones de una sola cámara.
+
 ### OpenVINS en Android
 
 El componente Android AuraVR VIO usa OpenVINS para combinar una cámara trasera, el acelerómetro y el giroscopio. Escanea el QR de conexión desde la app para usar el visor por Wi-Fi. El 6DoF requiere una calibración cámara–IMU válida para el teléfono y la configuración de captura. El ajuste cámara–ojos se mide en el visor y se conserva por separado. [Instalación, calibración y pruebas](docs/seguimiento-6dof.md)

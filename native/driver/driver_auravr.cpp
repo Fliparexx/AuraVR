@@ -37,6 +37,7 @@ static void PatchVTableSlot(void* obj, void** customTable, size_t slotCount, siz
 
 // Forward declarations for MSVC ABI sret shims
 #include "hand_controller.h"
+#include "body_tracker.h"
 
 class AuraHmdDriver;
 static vr::DriverPose_t* MSVC_GetPose(void* thisPtr, vr::DriverPose_t* outPose);
@@ -677,6 +678,7 @@ public:
             return vr::VRInitError_Driver_HmdUnknown;
         }
         QueryPerformanceFrequency(&m_handClock);
+        m_body.Init();
         m_handsMap = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(AuraVRHandsShm), AURAVR_SHM_HANDS);
         if (m_handsMap)
             m_handsShm = static_cast<const AuraVRHandsShm*>(MapViewOfFile(m_handsMap, FILE_MAP_READ, 0, 0, sizeof(AuraVRHandsShm)));
@@ -684,6 +686,7 @@ public:
     }
 
     void Cleanup() override {
+        m_body.Cleanup();
         delete m_hmd;
         m_hmd = nullptr;
         if (m_handsShm) { UnmapViewOfFile(m_handsShm); m_handsShm = nullptr; }
@@ -702,9 +705,9 @@ public:
     }
 
     void RunFrame() override {
-        if (!m_handsShm || m_handClock.QuadPart == 0) return;
+        if (m_handClock.QuadPart == 0) return;
         bool received = false;
-        const uint64_t seq = m_handsShm->sequence;
+        const uint64_t seq = m_handsShm ? m_handsShm->sequence : 0;
         if (seq && !(seq & 1) && seq != m_latestHands.sequence) {
             MemoryBarrier();
             const AuraVRHandsShm sample{seq, m_handsShm->timestampQpc, m_handsShm->enabled,
@@ -718,25 +721,39 @@ public:
         LARGE_INTEGER now{};
         QueryPerformanceCounter(&now);
         if (received) m_handArrivalQpc = now.QuadPart;
+        m_body.Update(now.QuadPart, static_cast<double>(m_handClock.QuadPart));
         const double age = (now.QuadPart - static_cast<LONGLONG>(m_latestHands.timestampQpc)) /
             static_cast<double>(m_handClock.QuadPart);
         const double silence = (now.QuadPart - m_handArrivalQpc) / static_cast<double>(m_handClock.QuadPart);
         // Use receipt time for link health, capture time for pose prediction.
-        const bool connected = m_latestHands.enabled && silence < 5.0;
-        const bool fresh = age >= 0 && age < 0.75 && silence < 0.42;
+        const bool phoneConnected = m_latestHands.enabled && silence < 5.0;
+        const bool phoneFresh = phoneConnected && age >= 0 && age < 0.75 && silence < 0.42;
+        const bool connected = phoneConnected || m_body.connected;
+        vr::DriverPose_t head{};
+        if (phoneFresh && ((m_latestHands.hands[0].flags | m_latestHands.hands[1].flags) & AURAVR_HAND_HEAD_RELATIVE))
+            head = m_hmd->BuildCurrentPose();
         for (size_t i = 0; i < 2; ++i) {
-            const auto& hand = m_latestHands.hands[i];
+            // A stalled stream is not evidence of a lost palm. Let the stale pose
+            // expire, but wait for a release from this side or a disconnected phone.
+            const auto& phone = m_latestHands.hands[i];
+            const bool usePhone = phoneConnected && (phone.flags & AURAVR_HAND_TRACKED);
+            const auto hand = usePhone ? phone : m_body.Wrist(i);
+            const double sampleTime = usePhone
+                ? m_latestHands.timestampQpc / static_cast<double>(m_handClock.QuadPart)
+                : m_body.sampleTime;
+            const bool fresh = usePhone ? phoneFresh : (hand.flags & AURAVR_HAND_TRACKED) != 0;
             // Register a role only when that hand has actually been tracked.
             // After registration, brief tracking loss leaves its connection alone.
             if (!connected) m_handSeen[i] = false;
-            else if (fresh && (hand.flags & AURAVR_HAND_TRACKED)) m_handSeen[i] = true;
+            else if (fresh) m_handSeen[i] = true;
             const bool handConnected = connected && m_handSeen[i];
             if (handConnected && !m_handAdded[i]) {
                 m_handAdded[i] = vr::VRServerDriverHost()->TrackedDeviceAdded(
                     i == 0 ? "AURAVR-HAND-L" : "AURAVR-HAND-R", vr::TrackedDeviceClass_Controller, &m_hands[i]);
             }
-            if (m_handAdded[i]) m_hands[i].Publish(hand, handConnected, fresh, age, silence,
-                m_latestHands.timestampQpc / static_cast<double>(m_handClock.QuadPart));
+            if (m_handAdded[i]) m_hands[i].Publish(hand, handConnected, fresh,
+                usePhone ? age : m_body.age, usePhone ? silence : m_body.age, sampleTime, usePhone,
+                (hand.flags & AURAVR_HAND_HEAD_RELATIVE) ? head.vecPosition : nullptr);
         }
     }
     bool ShouldBlockStandbyMode() override { return false; }
@@ -745,6 +762,7 @@ public:
 
 private:
     AuraHmdDriver* m_hmd = nullptr;
+    AuraBodyDevices m_body;
     AuraHandController m_hands[2]{AuraHandController(true), AuraHandController(false)};
     bool m_handAdded[2]{};
     bool m_handSeen[2]{};

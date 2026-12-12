@@ -5,6 +5,11 @@ const stop = element('stop');
 const center = element('center');
 const state = element('state');
 const position = element('position');
+const limbs = element('limbs');
+const phoneOnly = element('phoneOnly');
+const distance = element('distance');
+const torsoLength = element('torso');
+const joints = element('joints');
 const preview = document.querySelector('canvas');
 const context = preview.getContext('2d');
 const bridge = window.chrome?.webview;
@@ -13,6 +18,37 @@ let reader, stream, model, projectTorso, stableReference;
 let pendingCenter = null;
 let session = 0;
 let lastFrame = 0;
+
+// The desktop WebView has its own persistent profile. Only save setup values,
+// never camera frames, permissions or a previous room origin.
+function rememberSetup() {
+  const key = 'auravr.webcam.';
+  function save(name, value) {
+    try { localStorage.setItem(key + name, value); }
+    catch { element('saved').textContent = 'No se pudieron guardar los ajustes.'; }
+  }
+  function read(name) {
+    try { return localStorage.getItem(key + name); }
+    catch { return null; }
+  }
+  for (const input of [distance, torsoLength]) {
+    const saved = read(input.id);
+    if (saved !== null) {
+      input.value = saved;
+      if (!input.validity.valid) input.value = input.defaultValue;
+    }
+    input.addEventListener('input', () => {
+      if (input.validity.valid) save(input.id, input.value);
+    });
+  }
+  limbs.checked = read('limbs') !== 'false';
+  phoneOnly.checked = read('phoneOnly') === 'true';
+  phoneOnly.disabled = !limbs.checked;
+  phoneOnly.addEventListener('change', () => save('phoneOnly', String(phoneOnly.checked)));
+  limbs.addEventListener('change', () => save('limbs', String(limbs.checked)));
+  camera.addEventListener('change', () => save('device', camera.value));
+  return read('device');
+}
 
 function shutdown(message) {
   session++;
@@ -26,6 +62,7 @@ function shutdown(message) {
   stop.disabled = center.disabled = true;
   pendingCenter = null;
   samples.length = 0;
+  joints.textContent = '';
   position.textContent = element('stats').textContent = '';
   state.textContent = message;
 }
@@ -46,7 +83,7 @@ async function listCameras(selected) {
   if (!inputs.length) return;
   camera.replaceChildren(...inputs.map((device,i) =>
     new Option(device.label || 'Cámara ' + (i+1), device.deviceId)));
-  if (selected) camera.value = selected;
+  if (selected && inputs.some(input => input.deviceId === selected)) camera.value = selected;
 }
 
 function drawTorso(points) {
@@ -60,6 +97,39 @@ function drawTorso(points) {
   context.strokeStyle = '#80e7f3';
   context.stroke();
 }
+
+function drawLimbs(points, world) {
+  const body = world.map(({x, y, z}, i) => {
+    const p = points[i];
+    return {X:x, Y:y, Z:z, Visible:p.visibility >= .55 && p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1};
+  });
+  for (const side of [0, 1]) {
+    context.strokeStyle = context.fillStyle = side === 0 ? '#52edab' : '#cbabff';
+    for (const [a,b] of [[11,13],[13,15],[23,25],[25,27],[27,31]]) {
+      if (!body[a+side].Visible || !body[b+side].Visible) continue;
+      const from = points[a+side], to = points[b+side];
+      const x = to.x * preview.width, y = to.y * preview.height;
+      context.beginPath();
+      context.moveTo(from.x * preview.width, from.y * preview.height);
+      context.lineTo(x,y);
+      context.stroke();
+      context.beginPath();
+      context.arc(x,y,4,0,2*Math.PI);
+      context.fill();
+    }
+  }
+  const visible = i => Number(body[i].Visible);
+  joints.textContent = 'Muñecas ' + (visible(15)+visible(16)) + '/2 · Pies ' + (visible(27)+visible(28)) + '/2';
+  return body;
+}
+
+limbs.onchange = () => {
+  phoneOnly.disabled = !limbs.checked;
+  if (!limbs.checked) {
+    joints.textContent = '';
+    bridge?.postMessage({Action:'stopLimbs'});
+  }
+};
 
 async function capture(id, track) {
   reader = new MediaStreamTrackProcessor({track, maxBufferSize:1}).readable.getReader();
@@ -85,11 +155,13 @@ async function capture(id, track) {
       lastFrame = time;
       if (torso) {
         drawTorso(points);
-        bridge.postMessage({Action:'frame', Frame:torso, Age:age});
+        const body = limbs.checked ? drawLimbs(points, result.worldLandmarks[0]) : null;
+        bridge.postMessage({Action:'frame', Frame:torso, Age:age, Points:body, PhoneHandsOnly:phoneOnly.checked});
         samples.push(torso);
         if (samples.length > 12) samples.shift();
         state.textContent = 'Torso visible';
       } else {
+        joints.textContent = '';
         samples.length = 0;
         state.textContent = age > 200 ? 'Detección demasiado lenta' : 'Buscando hombros y caderas…';
       }
@@ -150,11 +222,9 @@ start.onclick = async () => {
 };
 
 center.onclick = () => {
-  const distance = element('distance');
-  const torso = element('torso');
-  if (!distance.reportValidity() || !torso.reportValidity()) return;
+  if (!distance.reportValidity() || !torsoLength.reportValidity()) return;
   center.disabled = true;
-  pendingCenter = {deadline:performance.now()+5000, distance:distance.valueAsNumber/100, torso:torso.valueAsNumber/100};
+  pendingCenter = {deadline:performance.now()+5000, distance:distance.valueAsNumber/100, torso:torsoLength.valueAsNumber/100};
 };
 stop.onclick = () => shutdown('Cámara detenida.');
 if (bridge && location.origin === 'https://auravr.local') {
@@ -162,7 +232,7 @@ if (bridge && location.origin === 'https://auravr.local') {
     if (data === 'busy') position.textContent = 'Detén el seguimiento de OpenVINS en Android para usar la webcam.';
     else position.textContent = data === 'active' ? 'Centrado' : data;
   });
-  listCameras().catch(() => {});
+  listCameras(rememberSetup()).catch(() => {});
 } else {
   start.disabled = true;
   state.textContent = 'Abre este panel desde AuraVR para Windows.';

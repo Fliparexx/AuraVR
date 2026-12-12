@@ -24,6 +24,9 @@ internal sealed class CameraHandTracking
     private const uint ButtonMask = 0x3ff;
     internal const uint OpticalPosition = 0x400;
     internal const uint DistantRotation = 0x800;
+    // Internal IPC only. Rotation and position axes are already in SteamVR space.
+    // The driver adds the HMD translation after hand filtering and prediction.
+    internal const uint HeadRelative = 0x1000;
     private readonly record struct HeadSample(double ArrivalMs, double SensorMs, Vector3 Position, Quaternion Rotation);
     private readonly Queue<HeadSample> _headHistory = new(HistoryCapacity);
     private readonly HandMotion[] _motion = [new(), new()];
@@ -34,6 +37,12 @@ internal sealed class CameraHandTracking
     internal int PublishedMask { get; private set; }
     internal long PublishedCount { get; private set; }
     internal double PublishedAtMs { get; private set; } = double.NegativeInfinity;
+    private readonly int[] _missed = [3, 3];
+
+    // A Wi-Fi gap or one empty result does not give the webcam permission
+    // to take a controller. Require the phone to actually report a loss.
+    internal int ReservedHands(double now) => now - PublishedAtMs >= 5000 ? 0 :
+        PublishedMask | (_missed[0] < 3 ? 1 : 0) | (_missed[1] < 3 ? 2 : 0);
 
     private static double NowMs => Stopwatch.GetTimestamp() * (1000.0 / Stopwatch.Frequency);
 
@@ -48,7 +57,7 @@ internal sealed class CameraHandTracking
     // legacy head origin. Do not interpolate across the origin change.
     public void ClearViewHistory() => _headHistory.Clear();
 
-    public void Receive(ReadOnlySpan<byte> packet)
+    public void Receive(ReadOnlySpan<byte> packet, bool relativeToHead = false)
     {
         if (packet[1] == 0)
         {
@@ -70,7 +79,7 @@ internal sealed class CameraHandTracking
             captureTime >= _latestHead.SensorMs - 350 && captureTime <= _latestHead.SensorMs + 75;
         var (position, rotation) = PoseAt(useCaptureTime ? captureTime : sampleTime, useCaptureTime);
         double motionTime = double.IsFinite(captureTime) && captureTime >= 0 ? captureTime : sampleTime;
-        PublishHands(packet, position, rotation, motionTime, now, (uint)ageMs);
+        PublishHands(packet, position, rotation, motionTime, now, (uint)ageMs, relativeToHead);
     }
 
     public bool ReceiveVio(ReadOnlySpan<byte> packet, VioCaptureTimeline timeline, double now)
@@ -89,16 +98,35 @@ internal sealed class CameraHandTracking
     }
 
     private void PublishHands(ReadOnlySpan<byte> packet, Vector3 position, Quaternion rotation,
-        double motionTime, double now, uint ageMs)
+        double motionTime, double now, uint ageMs, bool relativeToHead = false)
     {
-        var left = ReadHand(packet[4..44], position, rotation);
-        var right = ReadHand(packet[44..84], position, rotation);
+        // Webcam translation is an estimate of the whole player's displacement.
+        // Feeding it into the palm filter turns a torso correction into hand velocity.
+        var origin = relativeToHead ? Vector3.Zero : position;
+        var left = ReadHand(packet[4..44], origin, rotation);
+        var right = ReadHand(packet[44..84], origin, rotation);
+        if (relativeToHead)
+        {
+            CountMisses(0, left.Flags);
+            CountMisses(1, right.Flags);
+        }
         FilterHands(ref left, ref right, motionTime, now);
+        if (relativeToHead)
+        {
+            if ((left.Flags & Tracked) != 0) left.Flags |= HeadRelative;
+            if ((right.Flags & Tracked) != 0) right.Flags |= HeadRelative;
+        }
         NativeBridge.AuraVR_UpdateHandsAt(1, in left, in right, ageMs);
         PublishedMask = (int)((left.Flags & Tracked) | ((right.Flags & Tracked) << 1));
         PublishedCount++;
         PublishedAtMs = now;
         _enabled = true;
+    }
+
+    private void CountMisses(int side, uint flags)
+    {
+        if ((flags & (Tracked | OpticalPosition)) == Tracked) _missed[side] = 0;
+        else if (_missed[side] < 3) _missed[side]++;
     }
 
     internal void FilterHands(ref NativeHandState left, ref NativeHandState right, double motionTime, double now)
@@ -137,6 +165,7 @@ internal sealed class CameraHandTracking
     private void ResetMotion()
     {
         PublishedMask = 0;
+        _missed[0] = _missed[1] = 3;
         PublishedAtMs = double.NegativeInfinity;
         foreach (var motion in _motion) motion.Reset();
         _lastMotionTime = double.NaN;

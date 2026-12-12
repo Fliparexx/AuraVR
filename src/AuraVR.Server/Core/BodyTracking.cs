@@ -24,6 +24,10 @@ internal sealed class BodyTracking
     private bool _recovering;
 
     public Vector3 Offset { get; private set; }
+    internal float TorsoLength => _torsoLength;
+    internal Quaternion Axes => _roomToTracking;
+    // The driver starts the eyes at 1.65 m. Approximate the shoulder line 20 cm below.
+    internal Vector3 Shoulders => new Vector3(0, 1.45f, 0) + Vector3.Transform(Offset, _roomToTracking);
     public bool Tracking(double now) => now - _last <= 250 && _recent.Count == 3;
 
     public BodyTracking(TorsoFrame reference, float distance, float torsoLength)
@@ -102,6 +106,16 @@ internal sealed class BodyTracking
 public partial class WebStreamingServer
 {
     private BodyTracking? _body;
+    private BodyPublisher? _bodyPublisher;
+
+    internal void StopLimbs()
+    {
+        lock (_trackingLock)
+        {
+            _bodyPublisher?.Dispose();
+            _bodyPublisher = null;
+        }
+    }
 
     internal bool StartBody(TorsoFrame reference, float distance, float torso)
     {
@@ -118,10 +132,20 @@ public partial class WebStreamingServer
         return true;
     }
 
-    internal void ObserveBody(TorsoFrame frame, double ageMs)
+    internal void ObserveBody(TorsoFrame frame, double ageMs, BodyPoint[]? points = null, bool phoneHandsOnly = false)
     {
         if (ageMs is not (>= 0 and <= 200)) return;
-        lock (_trackingLock) _body?.Observe(frame, TrackingNowMs - ageMs);
+        lock (_trackingLock)
+        {
+            if (_body == null) return;
+            double time = TrackingNowMs - ageMs;
+            _body.Observe(frame, time);
+            if (points == null || !_running || !_body.Tracking(TrackingNowMs) ||
+                _lastBrowserGyro == null || TrackingNowMs - _lastBrowserGyroMs > 350) return;
+            _bodyPublisher ??= new BodyPublisher();
+            int reserved = phoneHandsOnly ? 3 : _cameraHands.ReservedHands(TrackingNowMs);
+            _bodyPublisher.Publish(points, _body.Shoulders, _body.Axes, _body.TorsoLength, time, reserved);
+        }
     }
 
     internal string BodyStatus
@@ -135,7 +159,12 @@ public partial class WebStreamingServer
                 var p = _body.Offset * 100;
                 var mode = _running && _lastBrowserGyro.HasValue && TrackingNowMs - _lastBrowserGyroMs < 350
                     ? "Visor conectado" : "Prueba local";
-                return $"{mode} · X {(int)MathF.Round(p.X)}   Y {(int)MathF.Round(p.Y)}   Z {(int)MathF.Round(p.Z)} cm";
+                var now = TrackingNowMs;
+                int phone = now - _cameraHands.PublishedAtMs < 420 ? _cameraHands.PublishedMask : 0;
+                int pc = _bodyPublisher is { } publisher && now - publisher.PublishedAtMs < 300 ? publisher.WristMask : 0;
+                string Source(int bit) => (phone & bit) != 0 ? "móvil" : (pc & bit) != 0 ? "PC" : "—";
+                return $"{mode} · X {(int)MathF.Round(p.X)}   Y {(int)MathF.Round(p.Y)}   Z {(int)MathF.Round(p.Z)} cm" +
+                    $" · Izq. {Source(1)} · Der. {Source(2)}";
             }
         }
     }
@@ -145,6 +174,7 @@ public partial class WebStreamingServer
         lock (_trackingLock)
         {
             if (_body == null) return;
+            StopLimbs();
             _body = null;
             _cameraHands.Reset(keepConnection: CameraControllersAllowed);
             foreach (var client in _clients.Values) QueueVioStatus(client);

@@ -68,7 +68,8 @@ internal sealed class BodyWindow : Window
         catch (Exception) when (_closed) { }
     }
 
-    private record Message(string Action, TorsoFrame Frame, float Distance, float Torso, double Age);
+    private record Message(string Action, TorsoFrame Frame, float Distance, float Torso, double Age, BodyPoint[]? Points,
+        bool PhoneHandsOnly = false);
 
     private void Receive(object? sender, CoreWebView2WebMessageReceivedEventArgs args)
     {
@@ -84,7 +85,10 @@ internal sealed class BodyWindow : Window
                     _view.CoreWebView2.PostWebMessageAsString(Tracking ? "active" : "busy");
                     break;
                 case "frame" when Tracking:
-                    _server.ObserveBody(message.Frame, message.Age);
+                    _server.ObserveBody(message.Frame, message.Age, message.Points, message.PhoneHandsOnly);
+                    break;
+                case "stopLimbs":
+                    _server.StopLimbs();
                     break;
                 case "stop":
                     StopTracking();

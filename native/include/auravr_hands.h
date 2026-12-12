@@ -14,7 +14,9 @@ enum AuraVRHandFlags : uint32_t {
     AURAVR_HAND_STICK_CLICK = 64,
     AURAVR_HAND_MENU = 128,
     AURAVR_HAND_SYSTEM = 256,
-    AURAVR_HAND_THUMBREST = 512
+    AURAVR_HAND_THUMBREST = 512,
+    // World axes with the HMD as origin, only for phone hands during webcam tracking.
+    AURAVR_HAND_HEAD_RELATIVE = 0x1000
 };
 
 struct AuraVRHandState {

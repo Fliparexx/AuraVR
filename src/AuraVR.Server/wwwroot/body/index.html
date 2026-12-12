@@ -12,7 +12,8 @@
   canvas {display:block; width:100%; max-height:42vh; object-fit:contain; background:#080b11; border-radius:12px; transform:scaleX(-1)}
   section {display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:12px 0}
   input,select,button {font:inherit; padding:7px; background:#1f293b; border:1px solid #435473; border-radius:6px}
-  input {width:65px}
+  input[type=number] {width:65px}
+  input[type=checkbox] {accent-color:#80e7f3}
   select {flex:1; min-width:150px; max-width:100%}
   button {cursor:pointer; padding-inline:14px; font-weight:600}
   button:disabled {opacity:.5; cursor:default}
@@ -26,12 +27,19 @@
 <canvas width="640" height="360"></canvas>
 <output id="state">Activa la webcam y acepta el permiso de cámara.</output>
 <section>
+<label><input type="checkbox" id="limbs" checked> Brazos y piernas en SteamVR</label>
+<label><input type="checkbox" id="phoneOnly"> Manos solo del móvil</label>
+<span id="joints"></span>
+</section>
+<p>El móvil controla cada mano que detecta. Marca «Manos solo del móvil» para impedir que la PC tome el relevo si se pierde una mano. La PC seguirá enviando codos, cintura, rodillas y pies.</p>
+<p>Encuadra desde las manos levantadas hasta los pies. Verde indica tu lado izquierdo y violeta el derecho. Para mover las piernas, usa un juego con seguimiento corporal y calibra el avatar.</p>
+<section>
 <label>Distancia a la cámara (cm) <input type="number" required min="50" max="600" value="180" id="distance"></label>
 <label>Hombro a cadera (cm) <input type="number" required min="25" max="85" value="50" id="torso"></label>
 </section>
 <section><button id="center" disabled>Centrar en 5 s y usar en SteamVR</button><span id="stats"></span></section>
 <output id="position"></output>
-<p>Introduce tus medidas reales. Mira al portátil y quédate quieto al centrar. X hacia tu derecha, Y hacia arriba y Z al alejarte. La profundidad es aproximada.</p>
+<p><span id="saved">Las medidas se guardan en esta PC.</span> Mira al portátil y quédate quieto al centrar. X hacia tu derecha, Y hacia arriba y Z al alejarte. La profundidad es aproximada.</p>
 <p>El móvil aporta los giros. Mientras uses la webcam, OpenVINS queda en pausa. Mantén este panel abierto. Al detenerlo, puedes volver a iniciar OpenVINS en Android.</p>
 <script type="module" src="./camera.js"></script>
 </html>

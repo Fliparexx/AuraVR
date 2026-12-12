@@ -201,6 +201,7 @@ public partial class WebStreamingServer : IDisposable
         lock (_trackingLock)
         {
             _headTracker.Recenter();
+            StopLimbs();
             _body?.Recenter(resetBodyAxes ? null : _lastBrowserGyro?.Rotation);
             _spatialHead.Reset();
             _vioTimeline.Clear();
@@ -332,6 +333,7 @@ public partial class WebStreamingServer : IDisposable
     {
         if (!_running) return;
         _running = false;
+        StopLimbs();
         _vioPairing = null;
         _audioStreamer.Stop();
 
@@ -592,6 +594,7 @@ public partial class WebStreamingServer : IDisposable
                 }
                 if (_trackingClient == session.Id)
                 {
+                    StopLimbs();
                     _trackingClient = null;
                     _headTracker.Reset();
                     _lastBrowserGyro = null;
@@ -726,7 +729,7 @@ public partial class WebStreamingServer : IDisposable
                             if (_vioHandClient == session.Id) ReceiveVioHands(packet);
                         }
                         else if (!_vioClient.HasValue && _trackingClient == session.Id)
-                            _cameraHands.Receive(packet);
+                            _cameraHands.Receive(packet, relativeToHead: _body != null);
                     }
                 }
                 else if (res.MessageType == WebSocketMessageType.Text)

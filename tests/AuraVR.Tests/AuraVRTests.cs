@@ -19,6 +19,84 @@ namespace AuraVR.Tests;
 public class AuraVRTests
 {
     [Fact]
+    public async Task WebcamMotionDoesNotMovePhonePalmsAndOnlyFreeWristsReachTheDriver()
+    {
+        var config = new AppConfig { SourceMode = CaptureSourceMode.SteamVR, StreamAudio = false,
+            AllowCameraControllers = true, HttpPort = 18089, HttpsPort = 18449, NeckModelEnabled = false };
+        using var server = new WebStreamingServer(config);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await server.StartAsync();
+        try
+        {
+            using var ws = new ClientWebSocket();
+            await ws.ConnectAsync(new Uri("ws://127.0.0.1:18089/ws"), timeout.Token);
+            using var memory = System.IO.MemoryMappedFiles.MemoryMappedFile.OpenExisting(@"Local\AuraVR_CameraHands_v1");
+            using var hands = memory.CreateViewAccessor();
+            var gyro = new byte[20];
+            gyro[0] = 0x10;
+            BitConverter.TryWriteBytes(gyro.AsSpan(16), 1f);
+            var packet = new byte[CameraHandTracking.PacketSize];
+            packet[0] = 0x11;
+            packet[1] = 1;
+            var skeleton = LimbTrackingTests.Standing();
+            var reference = new TorsoFrame(0, 0, .25f);
+            Assert.True(server.StartBody(reference, 2, .5f));
+            double capture = 1000;
+            async Task Send(int mask, bool phoneOnly = false, bool publishBody = true)
+            {
+                var left = new NativeHandState { Flags = (mask & 1) != 0 ? 3u : 0u, Qw = 1, X = -.18f, Z = -.62f };
+                var right = new NativeHandState { Flags = (mask & 2) != 0 ? 5u : 0u, Qw = 1, X = .22f, Z = -.54f };
+                MemoryMarshal.Write(packet.AsSpan(4), in left);
+                MemoryMarshal.Write(packet.AsSpan(44), in right);
+                BitConverter.TryWriteBytes(packet.AsSpan(84), capture += 40);
+                var sequence = hands.ReadInt64(0);
+                await ws.SendAsync(gyro, WebSocketMessageType.Binary, true, timeout.Token);
+                await ws.SendAsync(packet, WebSocketMessageType.Binary, true, timeout.Token);
+                while (hands.ReadInt64(0) == sequence || (hands.ReadInt64(0) & 1) != 0)
+                    await Task.Delay(2, timeout.Token);
+                if (publishBody)
+                    server.ObserveBody(reference with { Scale = capture < 1450 ? .3f : .22f }, 0, skeleton, phoneOnly);
+                await Task.Delay(10, timeout.Token);
+            }
+
+            for (int i = 0; i < 6; i++) await Send(1);
+            using var bodyMap = System.IO.MemoryMappedFiles.MemoryMappedFile.OpenExisting(BodyPublisher.MapName);
+            using var body = bodyMap.CreateViewAccessor();
+            Assert.Equal(0, body.ReadInt32(24));
+            Assert.Equal(1, body.ReadInt32(56));
+            Assert.Contains("Izq. móvil · Der. PC", server.BodyStatus);
+            for (int i = 0; i < 22; i++)
+            {
+                await Send(3);
+                Assert.Equal(CameraHandTracking.HeadRelative | 3u, hands.ReadUInt32(20));
+                Assert.Equal(CameraHandTracking.HeadRelative | 5u, hands.ReadUInt32(60));
+                Assert.Equal(-.62f, hands.ReadSingle(32), 5);
+                Assert.Equal(-.54f, hands.ReadSingle(72), 5);
+                Assert.Equal(0, body.ReadInt32(24));
+                Assert.Equal(0, body.ReadInt32(56));
+            }
+            await Send(2);
+            Assert.Equal(CameraHandTracking.HeadRelative | 1u, hands.ReadUInt32(20));
+            Assert.Equal(0, body.ReadInt32(24));
+            for (int i = 0; i < 12; i++) await Send(2);
+            Assert.Equal(1, body.ReadInt32(24));
+            Assert.Equal(0, body.ReadInt32(56));
+            Assert.Contains("Izq. PC · Der. móvil", server.BodyStatus);
+            await Send(2, phoneOnly: true);
+            Assert.Equal(0, body.ReadInt32(24));
+            for (int slot = 2; slot < LimbTracking.Count; slot++)
+                Assert.Equal(1, body.ReadInt32(24 + slot * 32));
+            await Send(3);
+            Assert.Equal(-.62f, hands.ReadSingle(32), 5);
+            server.StopBody();
+            await Send(3, publishBody: false);
+            Assert.Equal(3u, hands.ReadUInt32(20));
+            Assert.Equal(1.65f, hands.ReadSingle(28), 5);
+        }
+        finally { await server.StopAsync(); }
+    }
+
+    [Fact]
     public async Task WebcamDisplacementReachesNativePoseAndReleasesOnStop()
     {
         var config = new AppConfig { SourceMode = CaptureSourceMode.SteamVR, StreamAudio = false,
@@ -36,9 +114,10 @@ public class AuraVRTests
             gyro[0] = 0x10;
             BitConverter.TryWriteBytes(gyro.AsSpan(16), 1f);
             Assert.True(server.StartBody(new TorsoFrame(0, 0, .25f), 2, .5f));
+            var skeleton = LimbTrackingTests.Standing();
             for (int i = 0; i < 45; i++)
             {
-                server.ObserveBody(new TorsoFrame(.1f, -.1f, .3f), 0);
+                server.ObserveBody(new TorsoFrame(.1f, -.1f, .3f), 0, skeleton);
                 await ws.SendAsync(gyro, WebSocketMessageType.Binary, true, timeout.Token);
                 await Task.Delay(20, timeout.Token);
             }
@@ -46,7 +125,15 @@ public class AuraVRTests
             Assert.InRange(pose.ReadDouble(72), .14, .19);
             Assert.InRange(pose.ReadDouble(80), 1.46, 1.51);
             Assert.InRange(pose.ReadDouble(88), -.36, -.30);
+            using var bodyMap = System.IO.MemoryMappedFiles.MemoryMappedFile.OpenExisting(BodyPublisher.MapName);
+            using var body = bodyMap.CreateViewAccessor();
+            Assert.Equal(1, body.ReadInt32(16));
+            for (int slot = 0; slot < LimbTracking.Count; slot++)
+                Assert.Equal(1, body.ReadInt32(24 + slot * 32));
+            Assert.InRange(body.ReadSingle(28), -.04f, .01f);
+            Assert.InRange(body.ReadSingle(36), -.36f, -.30f);
             server.StopBody();
+            Assert.Equal(0, body.ReadInt32(16));
             await ws.SendAsync(gyro, WebSocketMessageType.Binary, true, timeout.Token);
             while (pose.ReadDouble(72) != 0) await Task.Delay(10, timeout.Token);
             Assert.True(config.EnableSpatialTracking);

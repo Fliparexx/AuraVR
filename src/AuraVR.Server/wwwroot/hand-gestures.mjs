@@ -1,4 +1,4 @@
-import { handBounds } from './hand-search.mjs?v=7';
+import { handBounds } from './hand-search.mjs?v=9';
 import { HandIdentity } from './hand-identity.mjs?v=3';
 import { palmWidthInMeters } from './hand-observation.mjs';
 import { measureDepth, trackDepth } from './hand-depth.mjs';
@@ -98,7 +98,7 @@ function pinchDistances(image, world, aspect, width) {
     const spatial = Math.min(distance(world[4], world[i]), distance(world[4], pad(world[i], world[i - 1]))) / palm;
     const planar = Math.min(planarGap(image[4], image[i]), planarGap(image[4], pad(image[i], image[i - 1]))) / projectedPalm;
     // A projected overlap is evidence of contact only when the 3-D tips are also close.
-    return Math.max(0.68 * spatial, 0.65 * spatial + 0.35 * Math.min(planar, spatial + 0.15));
+    return Math.max(0.82 * planar, 0.68 * spatial, 0.65 * spatial + 0.35 * Math.min(planar, spatial + 0.15));
   });
 }
 
@@ -134,16 +134,25 @@ function updatePinch(state, distances, indexBend, time) {
     state.pendingPinch = best;
     state.pinchSince = time;
   }
-  if ((distances[best] < 0.19 && gap > 0.13) || time - state.pinchSince >= 25) {
+  if (time - state.pinchSince >= 25) {
     state.pinch = best;
     state.pendingPinch = -1;
   }
 }
 
+function clearButtons(state) {
+  state.pinch = state.pendingPinch = -1;
+  state.releaseSince = null;
+  state.grip = false;
+  state.stickAnchor = null;
+  state.stickClickArmed = state.stickClicked = false;
+  state.previousButtons = 0;
+}
+
 const newState = () => ({ center: null, depth: null, depthEstimate: null, pendingDepth: null,
   seenAt: -Infinity, missingSince: null, rotation: null, rotationAt: -Infinity,
   pinch: -1, pendingPinch: -1, pinchSince: 0, releaseSince: null, grip: false,
-  stickAnchor: null, stickClickArmed: false, stickClicked: false, shortcutSince: null, lastShortcut: -Infinity });
+  previousButtons: 0, shortcutBlocked: false, stickAnchor: null, stickClickArmed: false, stickClicked: false, shortcutSince: null, lastShortcut: -Infinity });
 
 export class CameraGestures {
   states = [newState(), newState()];
@@ -181,6 +190,9 @@ export class CameraGestures {
       if (hands[side]) continue;
       const state = this.states[side];
       state.missingSince ??= time;
+      if (state.shortcutSince !== null && state.lastShortcut - state.shortcutSince >= 450)
+        state.shortcutBlocked = true;
+      clearButtons(state);
     }
     return hands;
   }
@@ -201,6 +213,7 @@ export class CameraGestures {
     const width = palmWidthInMeters(world);
     if (!width) return null;
     const age = time - state.seenAt;
+    if (age > 200) clearButtons(state);
     const resumed = state.center !== null && state.missingSince !== null;
     const movedOnReturn = resumed && Math.hypot(center.x - state.center.x, (center.y - state.center.y) / aspect) > 0.16;
     const measurement = measureDepth(image, world, aspect, center, width, this.imageSpan ?? horizontalImageSpan);
@@ -233,6 +246,7 @@ export class CameraGestures {
       distance(world[8], world[12]) > Math.max(width * 0.42, 1.3 * distance(world[5], world[9]));
     const clearlyReleased = (ringBend < -0.80 && littleBend < -0.80) || indexBend > -0.4 ||
       middleBend > -0.4 || Math.min(distances[0], distances[1]) < 0.22;
+    if (!shortcut && clearlyReleased) state.shortcutBlocked = false;
     if (shortcut || (!clearlyReleased && state.shortcutSince !== null && time - state.lastShortcut < 65)) {
       if (shortcut) {
         if (time - state.lastShortcut > 160) state.shortcutSince = time;
@@ -243,7 +257,8 @@ export class CameraGestures {
       state.releaseSince = null;
       state.grip = false;
       state.stickAnchor = null;
-      return { flags: 1 | (state.lastShortcut - state.shortcutSince >= 450 ? (left ? menu : system) : 0),
+      state.previousButtons = 0;
+      return { flags: 1 | (!state.shortcutBlocked && state.lastShortcut - state.shortcutSince >= 450 ? (left ? menu : system) : 0),
         position, rotation, stick: [0, 0] };
     }
     state.shortcutSince = null;
@@ -255,7 +270,8 @@ export class CameraGestures {
     let flags = 1;
     let stick = [0, 0];
     if (state.pinch >= 0) flags |= buttonBits[state.pinch];
-    if (state.grip && state.pinch <= 0) flags |= 4;
+    const closingGrip = this.threeFingerGrip || indexBend > -0.50 || state.pinch === 0;
+    if (closingGrip && state.grip && state.pinch <= 0) flags |= 4;
     if (state.pinch < 0 && !state.grip && distance(world[4], world[6]) < width * 0.38) flags |= thumbRest;
     if (state.pinch === 3) {
       if (!state.stickAnchor) {
@@ -273,6 +289,10 @@ export class CameraGestures {
     } else {
       state.stickAnchor = null;
     }
-    return { flags, position, rotation, stick };
+    // Pinches and the shortcut already have their own confirmation window.
+    const immediate = 4 | stickClick | thumbRest;
+    const confirmed = flags & (~immediate | state.previousButtons);
+    state.previousButtons = flags;
+    return { flags: confirmed, position, rotation, stick };
   }
 }

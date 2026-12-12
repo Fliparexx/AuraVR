@@ -23,3 +23,7 @@ $model = Get-VerifiedAsset $modelUrl 'hand_landmarker.task' 'FBC2A30080C3C557093
 & tar.exe -xzf $archive -C $dest --strip-components 1 package/vision_bundle.mjs package/wasm
 if ($LASTEXITCODE -ne 0) { throw 'No se pudieron extraer los archivos de MediaPipe.' }
 Copy-Item -LiteralPath $model -Destination (Join-Path $dest 'hand_landmarker.task') -Force
+
+$poseUrl = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'
+$pose = Get-VerifiedAsset $poseUrl 'pose_landmarker_lite.task' '59929E1D1EE95287735DDD833B19CF4AC46D29BC7AFDDBBF6753C459690D574A'
+Copy-Item -LiteralPath $pose -Destination (Join-Path $dest 'pose_landmarker_lite.task') -Force

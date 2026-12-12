@@ -100,6 +100,8 @@ public final class TrackingService extends Service implements SensorEventListene
     private String selectedId;
     private int width, height, wantedRate, attempts;
     private boolean sendHands;
+    private CaptureRequest.Builder handRequest;
+    private int appliedShareFps;
     private boolean captureStarted;
     private int networkRetries;
     private boolean calibrationMode;
@@ -279,6 +281,8 @@ public final class TrackingService extends Service implements SensorEventListene
         } catch (Exception | LinkageError error) {
             abort("OpenVINS: " + error.getMessage());
         } finally {
+            PalmMotion.clearFrames();
+            PalmMotion.resetCapture();
             if (engine != 0) OpenVins.destroy(engine);
         }
     }
@@ -295,8 +299,10 @@ public final class TrackingService extends Service implements SensorEventListene
             SystemClock.elapsedRealtimeNanos() - frame.time() > MAX_AGE_NS) return;
         lastHandAttempt = frame.time();
         byte[] jpeg = OpenVins.jpeg(engine, frame.pixels());
-        if (jpeg != null && SystemClock.elapsedRealtimeNanos() - frame.time() <= MAX_AGE_NS)
+        if (jpeg != null && SystemClock.elapsedRealtimeNanos() - frame.time() <= MAX_AGE_NS) {
+            PalmMotion.remember(frame.time(), jpeg);
             VioPackets.frame(socket, frame.time(), focal, jpeg, detectionOnly);
+        }
     }
 
     private Frame awaitSample(long margin, List<Imu> measurements) throws InterruptedException {
@@ -484,20 +490,15 @@ public final class TrackingService extends Service implements SensorEventListene
                 request.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF);
                 request.set(CaptureRequest.LENS_FOCUS_DISTANCE, manualFocus);
             }
-            Range<Integer>[] ranges = characteristics.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
-            Range<Integer> target = null;
-            int best = Integer.MAX_VALUE;
-            if (ranges != null) for (Range<Integer> range : ranges) {
-                int score = 3 * Math.abs(range.getUpper() - wantedRate) + Math.abs(range.getLower() - wantedRate);
-                if (score < best) { best = score; target = range; }
-            }
-            if (target != null) request.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, target);
+            appliedShareFps = PalmMotion.shareFps;
+            configureRate(request, appliedShareFps);
+            handRequest = sendHands && !calibrationMode ? request : null;
             List<android.view.Surface> surfaces = Collections.singletonList(reader.getSurface());
             device.createCaptureSession(surfaces, new CameraCaptureSession.StateCallback() {
                 @Override public void onConfigured(CameraCaptureSession session) {
                     if (stopping) { session.close(); return; }
                     capture = session;
-                    try { session.setRepeatingRequest(request.build(), calibrationMode ? calibrationMetadata : null, handler); }
+                    try { session.setRepeatingRequest(request.build(), calibrationMode ? calibrationMetadata : sendHands ? handMetadata : null, handler); }
                     catch (Exception error) { abort("No se pudo iniciar la captura: " + error.getMessage()); }
                 }
                 @Override public void onConfigureFailed(CameraCaptureSession session) {
@@ -509,6 +510,42 @@ public final class TrackingService extends Service implements SensorEventListene
             abort("Configuración Camera2: " + error.getMessage());
         }
     }
+
+    private void configureRate(CaptureRequest.Builder request, int shareFps) {
+        int rate = sendHands && !calibrationMode ? Math.max(wantedRate, shareFps) : wantedRate;
+        StreamConfigurationMap streams = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+        if (streams != null) {
+            long minNs = streams.getOutputMinFrameDuration(ImageFormat.YUV_420_888, new Size(width, height));
+            if (minNs > 0) rate = Math.min(rate, (int)Math.round(1e9 / minNs));
+        }
+        Range<Integer>[] ranges = characteristics.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
+        Range<Integer> target = null;
+        int best = Integer.MAX_VALUE;
+        if (ranges != null) for (Range<Integer> range : ranges) {
+            int score = 3 * Math.abs(range.getUpper() - rate) + Math.abs(range.getLower() - rate);
+            if (score < best) { best = score; target = range; }
+        }
+        if (target != null) request.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, target);
+        PalmMotion.targetMaxFps = target == null ? 0 : target.getUpper();
+    }
+
+    private final CameraCaptureSession.CaptureCallback handMetadata = new CameraCaptureSession.CaptureCallback() {
+        @Override public void onCaptureCompleted(CameraCaptureSession session, CaptureRequest request, TotalCaptureResult result) {
+            if (!stopping && session == capture && handRequest != null && appliedShareFps != PalmMotion.shareFps) {
+                appliedShareFps = PalmMotion.shareFps;
+                try {
+                    configureRate(handRequest, appliedShareFps);
+                    session.setRepeatingRequest(handRequest.build(), this, handler);
+                } catch (android.hardware.camera2.CameraAccessException | IllegalArgumentException | IllegalStateException ignored) {
+                    Range<Integer> previous = request.get(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE);
+                    PalmMotion.targetMaxFps = previous == null ? 0 : previous.getUpper();
+                }
+            }
+            Long timestamp = result.get(CaptureResult.SENSOR_TIMESTAMP);
+            Long exposure = result.get(CaptureResult.SENSOR_EXPOSURE_TIME);
+            if (timestamp != null) PalmMotion.capture(timestamp, exposure == null ? 0 : exposure);
+        }
+    };
 
     private final CameraCaptureSession.CaptureCallback calibrationMetadata = new CameraCaptureSession.CaptureCallback() {
         @Override public void onCaptureCompleted(CameraCaptureSession session, CaptureRequest request, TotalCaptureResult result) {
@@ -543,7 +580,9 @@ public final class TrackingService extends Service implements SensorEventListene
             if (age < -5_000_000L || age > MAX_AGE_NS) return;
             if (!image.getCropRect().equals(new Rect(0, 0, width, height)))
                 throw new IllegalStateException("Camera2 cambió el recorte del perfil calibrado.");
-            boolean color = sendHands && timestamp - lastOptionalCapture >= 66_000_000L;
+            WebSocket output = liveSocket;
+            boolean color = sendHands && output != null && output.queueSize() < 96000 &&
+                timestamp - lastOptionalCapture >= 1_000_000_000L / PalmMotion.shareFps - 1_000_000L;
             int lumaLength = width * height;
             byte[] pixels = new byte[color ? lumaLength * 3 / 2 : lumaLength];
             Image.Plane[] planes = image.getPlanes();

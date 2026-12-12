@@ -45,14 +45,17 @@ test('overlapping fingertips in the image alone do not press the trigger', () =>
   for (const t of [0, 40, 80]) assert.equal(sample(tracker, hand, t), 1);
 });
 
-test('closing three fingers while pointing releases a previous face button', () => {
+test('classic three-finger grip releases a previous face button', () => {
   const tracker = new CameraGestures();
+  tracker.threeFingerGrip = true;
   const hand = openHand();
   hand[4] = { ...hand[12] };
-  assert.equal(sample(tracker, hand, 0), 9);
+  assert.equal(sample(tracker, hand, 0), 1);
+  assert.equal(sample(tracker, hand, 35), 9);
   for (const base of [9, 13, 17]) curl(hand, base);
   hand[4] = { ...hand[12] };
-  for (const t of [40, 80, 120]) assert.equal(sample(tracker, hand, t), 5);
+  assert.equal(sample(tracker, hand, 70), 1);
+  for (const t of [105, 140]) assert.equal(sample(tracker, hand, t), 5);
 });
 
 test('a V with the thumb on the folded fingers survives a missed frame and requires a visible hold', () => {
@@ -197,4 +200,63 @@ test('maintains both anatomical sides crossing the middle, reversing detection o
   }
   const [mappedLeft,mappedRight] = observe(tracker, [[.78,'Left'],[.22,'Right']], 700, true);
   assert.ok(mappedLeft.position[0] < mappedRight.position[0]);
+});
+
+test('a one-frame contact or a contact spanning a loss cannot click', () => {
+  const tracker = new CameraGestures();
+  const hand = openHand();
+  hand[4] = {...hand[8]};
+  assert.equal(sample(tracker, hand, 10), 1);
+  assert.equal(sample(tracker, null, 43), 0);
+  assert.equal(sample(tracker, hand, 85), 1);
+  assert.equal(sample(tracker, openHand(), 115), 1);
+  assert.equal(sample(tracker, hand, 150), 1);
+  assert.equal(sample(tracker, hand, 190), 3);
+  assert.equal(sample(tracker, null, 220), 0);
+  assert.equal(sample(tracker, hand, 260), 1);
+});
+
+test('a false 3-D contact with separated fingertips in camera pixels cannot trigger', () => {
+  const tracker = new CameraGestures();
+  const palm = openHand();
+  const world = structuredClone(palm);
+  world[4] = {...world[8]};
+  const observation = {
+    worldLandmarks:[world], landmarks:[palm.map(({x,y,z}) => ({x:.5+1.6*x,y:.5+1.6*y,z}))],
+    handedness:[[{categoryName:'Left',score:.96}]]
+  };
+  for (const t of [0,20,45,80]) assert.equal(tracker.update(observation,1,false,t)[0].flags,1);
+});
+
+test('pointing stays neutral by default while closing the fist confirms grip', () => {
+  const tracker = new CameraGestures();
+  const hand = openHand();
+  for (const base of [9,13,17]) curl(hand,base);
+  for (const time of [0,40,80]) assert.equal(sample(tracker,hand,time),1);
+  curl(hand,5);
+  assert.equal(sample(tracker,hand,120),1);
+  assert.equal(sample(tracker,hand,160),5);
+});
+
+test('a held menu cannot click again after a brief dropout until fingers release', () => {
+  const tracker = new CameraGestures();
+  const v = openHand();
+  curl(v,13); curl(v,17);
+  for(let t=0;t<500;t+=50) sample(tracker,v,t);
+  assert.equal(sample(tracker,v,500),129);
+  sample(tracker,null,540);
+  for(let t=580;t<1200;t+=40) assert.equal(sample(tracker,v,t),1);
+  sample(tracker,openHand(),1220);
+  for(let t=1260;t<1750;t+=40) sample(tracker,v,t);
+  assert.equal(sample(tracker,v,1760),129);
+});
+
+test('a deliberate index pinch can hold trigger and grip together', () => {
+  const tracker = new CameraGestures(), hand = openHand();
+  for (const base of [9,13,17]) curl(hand, base);
+  hand[4] = {...hand[8]};
+  assert.equal(sample(tracker,hand,0),1);
+  sample(tracker,hand,40);
+  assert.equal(sample(tracker,hand,80),7);
+  assert.equal(sample(tracker,openHand(),120),1);
 });

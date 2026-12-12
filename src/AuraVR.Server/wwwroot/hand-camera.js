@@ -144,7 +144,7 @@ class AuraHandCamera {
       }
       session.receivedAt = receivedAt;
       session.detectionOnly = detectionOnly;
-      session.worker.postMessage({ type: 'frame', image, capturedAt, focalPerWidth,
+      session.worker.postMessage({ type: 'frame', image, threeFingerGrip:this.threeFingerGrip, capturedAt, focalPerWidth, armHints:this.armHintsFor(session,image,capturedAt), palmMotion: this.palmMotion === true,
         swapHands: this.swapHands, handsEnabled: this.handsEnabled }, [image]);
     } catch (error) {
       image?.close();
@@ -152,9 +152,60 @@ class AuraHandCamera {
     }
   }
 
+  // The arm model can finish independently of hand inference. Keep at most one thumbnail in flight.
+  armHintsFor(session, image, time) {
+    if (!this.armAssist || session.armFailed) return null;
+    if (!session.armWorker) {
+      const unavailable = () => {
+        if (this.session !== session) return;
+        session.armFailed = true;
+        session.armResult = null;
+        session.armWorker?.terminate();
+        this.onArmStatus?.("Modelo de brazos no disponible.");
+      };
+      try {
+        const worker = new Worker("/arm-worker.js");
+        session.armWorker = worker;
+        session.armBusy = true;
+        worker.onerror = unavailable;
+        worker.onmessage = ({data}) => {
+          if (this.session !== session || session.armWorker !== worker) return;
+          session.armBusy = false;
+          if (data.type === "unavailable") { unavailable(); return; }
+          if (data.type === "arms") {
+            session.armResult = data;
+            this.onArmStatus?.(data.hints.length ? "Muñecas localizadas por el brazo: " + data.hints.length : "Buscando codos y muñecas…");
+          }
+        };
+        worker.postMessage({type:"start"});
+      } catch { unavailable(); }
+    }
+    const worker = session.armWorker;
+    if (worker && !session.armBusy && session.visibleCount !== 2 && time >= (session.nextArmTime ?? 0)) {
+      session.armBusy = true;
+      session.nextArmTime = time + (session.armResult && !session.armResult.hints.length ? 650 : 300);
+      const scale = Math.min(1, 320 / Math.max(image.width, image.height));
+      createImageBitmap(image, {resizeWidth:Math.max(1,Math.round(image.width*scale)),
+        resizeHeight:Math.max(1,Math.round(image.height*scale))}).then(copy => {
+        if (session.armWorker !== worker || this.session !== session) copy.close();
+        else worker.postMessage({image:copy, time}, [copy]);
+      }).catch(() => { session.armBusy = false; });
+    }
+    const result = session.armResult;
+    return result && time >= result.time && time - result.time <= 220 ? result : null;
+  }
+
+  setArmAssist(enabled) {
+    this.armAssist = enabled;
+    if (!enabled && this.session) {
+      this.session.armWorker?.terminate();
+      Object.assign(this.session, {armWorker:null, armResult:null, armFailed:false});
+    }
+  }
+
   startWorker(session) {
     this.arm(session, 25000);
-    session.worker = new Worker('/hand-camera-worker.js?v=14');
+    session.worker = new Worker('/hand-camera-worker.js?v=16');
     session.worker.onmessage = ({ data }) => {
       if (this.session !== session || session.recovering) return;
       if (data.type === 'ready') {
@@ -167,6 +218,7 @@ class AuraHandCamera {
         else void this.capture(session);
       } else if (data.type === 'hands') {
         clearTimeout(session.deadline);
+        session.visibleCount = data.hands.filter(Boolean).length;
         session.failures = 0;
         session.frameErrors = 0;
         session.reading = false;
@@ -195,7 +247,7 @@ class AuraHandCamera {
     // Let video decoding and rendering use the phone between inferences.
     const searching = now - session.lastVisibleAt > 500;
     session.nextCapture = data.capturedAt + Math.max(session.frameInterval, searching ? 56 : 0,
-      session.processingMs / 0.72, delay + 3);
+      delay + Math.min(45, Math.max(3, session.processingMs * .39)));
     session.slowFrames = session.processingMs > 105 ? session.slowFrames + 1 : 0;
     session.fastFrames = !searching && session.processingMs < 42 ? session.fastFrames + 1 : 0;
     if (session.slowFrames >= 8 || session.fastFrames >= 120) {
@@ -252,6 +304,7 @@ class AuraHandCamera {
 
   recover(session) {
     if (this.session !== session || session.recovering) return;
+    this.onRestart?.();
     session.recovering = true;
     this.release(session);
     if (this.handsEnabled) this.onHands(null, 0, false, null, session.native ? performance.now() : undefined);
@@ -331,7 +384,7 @@ class AuraHandCamera {
         image.close();
         return;
       }
-      session.worker.postMessage({ type: 'frame', image, capturedAt, swapHands: this.swapHands,
+      session.worker.postMessage({ type: 'frame', image, threeFingerGrip:this.threeFingerGrip, capturedAt, swapHands: this.swapHands, armHints:this.armHintsFor(session,image,capturedAt),
         handsEnabled: this.handsEnabled,
         diagonalFov: session.wide ? this.wideFov : undefined }, [image]);
     } catch (error) {
@@ -343,6 +396,8 @@ class AuraHandCamera {
   release(session) {
     clearTimeout(session.deadline);
     this.cancelFrameWait(session);
+    session.armWorker?.terminate();
+    session.armWorker = null;
     session.worker?.terminate();
     session.stream?.getTracks().forEach(track => track.stop());
     if (session.camera) session.camera.srcObject = null;

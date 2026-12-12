@@ -742,6 +742,43 @@ import { HandTrial } from './hand-trial.mjs';
   let resumeHands = false;
   let handLinkTimer = null;
   const trial = new HandTrial();
+  let sensorStats = "", lastStatsQuery = -Infinity;
+  const palmToggle = document.getElementById("palmMotion");
+  document.getElementById("palmMotionLabel").hidden = location.origin !== "https://visor.auravr.invalid";
+  const fastToggle = document.getElementById("fastPalm");
+  document.getElementById("fastPalmLabel").hidden = document.getElementById("palmMotionLabel").hidden;
+  let selectedShareRate = fastToggle.value;
+  fastToggle.onchange = async () => {
+    fastToggle.disabled = true;
+    try {
+      const response = await fetch("/palm-motion?rate=" + fastToggle.value, {cache:"no-store"});
+      if (!response.ok) throw Error();
+      selectedShareRate = fastToggle.value;
+      trial.resetMetrics();
+    } catch { fastToggle.value = selectedShareRate; }
+    finally { fastToggle.disabled = false; }
+  };
+  const reportButton = document.getElementById("copyHandReport");
+  if (window.AuraHandReport) reportButton.textContent = "Guardar informe de manos";
+  reportButton.onclick = async () => {
+    const report = [document.getElementById("handTrialStats").textContent,
+      "Búsqueda por brazos " + (armAssist.checked ? "activada" : "apagada") + " · " + document.getElementById("armStatus").textContent,
+      "OpenCV " + (palmToggle.checked ? "activado" : "apagado") + " · cámara compartida solicitada " + fastToggle.value + " FPS",
+      ...trial.records].join("\n");
+    if (window.AuraHandReport) { window.AuraHandReport.postMessage(report); return; }
+    try { await navigator.clipboard.writeText(report); trialHint.textContent = "Informe copiado."; }
+    catch { document.getElementById("handTrialHint").textContent = report; }
+  };
+  palmToggle.onchange = async () => {
+    palmToggle.disabled = true;
+    try {
+      const response = await fetch("/palm-motion?enable=" + Number(palmToggle.checked), {cache:"no-store"});
+      if (!response.ok) throw Error();
+      handCamera.palmMotion = palmToggle.checked;
+      trial.resetMetrics();
+    } catch { palmToggle.checked = handCamera.palmMotion === true; }
+    finally { palmToggle.disabled = false; }
+  };
   const trialPanel = document.getElementById('handTrial');
   const trialHint = document.getElementById('handTrialHint');
   let delivery = null;
@@ -753,7 +790,10 @@ import { HandTrial } from './hand-trial.mjs';
   }
   function sendCameraHands(hands, capturedAt, heartbeat = false, coastingHands, nativeReceivedAt, detectionOnly = false) {
     const native = Number.isFinite(nativeReceivedAt);
-    if (hands && !heartbeat) trial.observe(hands, performance.now());
+    if (hands && !heartbeat) {
+      const now = performance.now();
+      trial.observe(hands, now, now - (native ? nativeReceivedAt : capturedAt));
+    }
     if (detectionOnly) {
       const sides = hands.map((hand, index) => hand && (index ? 'derecha' : 'izquierda')).filter(Boolean);
       handStatus.textContent = (sides.length ? 'Detectada: ' + sides.join(' y ') : 'Buscando manos') +
@@ -810,6 +850,17 @@ import { HandTrial } from './hand-trial.mjs';
   }, () => trial.frame(performance.now()));
   handCamera.handsEnabled = false;
   handCamera.swapHands = swapHands.checked;
+  const gripOption = document.getElementById("threeFingerGrip");
+  handCamera.threeFingerGrip = gripOption.checked;
+  gripOption.onchange = () => { handCamera.threeFingerGrip = gripOption.checked; };
+  handCamera.onRestart = () => { trial.restarts++; };
+  const armAssist = document.getElementById("armAssist");
+  handCamera.setArmAssist(armAssist.checked);
+  handCamera.onArmStatus = message => { document.getElementById("armStatus").textContent = message; };
+  armAssist.onchange = () => {
+    handCamera.setArmAssist(armAssist.checked);
+    handCamera.onArmStatus(armAssist.checked ? "Buscando codos y muñecas…" : "");
+  };
   handCamera.lensMode = handLens.value;
   handCamera.wideFov = wideFov.valueAsNumber;
   wideFovLabel.hidden = handLens.value === 'standard';
@@ -1187,13 +1238,24 @@ import { HandTrial } from './hand-trial.mjs';
     const wasMeasuring = !!trial.pending;
     trial.tick(now);
     if (trialPanel.open) {
+      if (!document.getElementById("palmMotionLabel").hidden && handCamera.useNative && now - lastStatsQuery > 1500) {
+        lastStatsQuery = now;
+        fetch("/palm-motion?stats=1", {cache:"no-store"}).then(r => r.json()).then(value => {
+          sensorStats = value ? " · sensor " + value[0].toFixed(0) + " FPS" + (value[2] ? " · rango hasta " + value[2] + " FPS" : "") +
+            (value[1] > 0 ? " · exposición " + value[1].toFixed(1) + " ms" : "") : "";
+        }).catch(() => { sensorStats = ""; });
+      }
       const sides = ['ninguna', 'izquierda', 'derecha', 'ambas'];
       const mask = now - trial.resultTime < 800 ? Number(trial.visible[0]) + 2 * Number(trial.visible[1]) : 0;
       const frameState = now - trial.frameTime < 800 ? 'recibiendo' : 'sin imagen reciente';
       const published = delivery ? sides[delivery.mask] + ' · ' + delivery.count + ' envíos · driver ' +
         (delivery.driverActive ? 'activo' : 'inactivo') : 'sin confirmación';
       document.getElementById('handTrialStats').textContent = trial.mode + ' · ' + frameState + ' (' + trial.frames +
-        ' imágenes) · MediaPipe: ' + sides[mask] + ' (' + trial.results + ' resultados) · Enviado al driver: ' + published;
+        ' imágenes) · MediaPipe: ' + sides[mask] + ' (' + trial.results + ' resultados) · Enviado al driver: ' + published +
+        ' · FPS recibidos/procesados ' + (Math.max(0,trial.frames-1)*1000/Math.max(1,now-(trial.firstFrame ?? now)) || 0).toFixed(1) +
+        '/' + (Math.max(0,trial.results-1)*1000/Math.max(1,now-(trial.firstResult ?? now)) || 0).toFixed(1) +
+        ' · pausa máxima ' + Math.round(trial.maxInterval) + ' ms · pausa entre resultados ' + Math.round(trial.maxResultGap) + ' ms · reinicios ' + trial.restarts + ' · procesamiento p95 ' + trial.processingP95() + ' ms · confirmadas izq./der. ' + trial.confirmed.join('/') +
+        (handCamera.useNative ? sensorStats : '');
       document.getElementById('handTrialLog').textContent = trial.records.join('\n');
       if (!trial.pending && (wasMeasuring || trialHint.dataset.records !== String(trial.records.length)))
         trialHint.textContent = '';

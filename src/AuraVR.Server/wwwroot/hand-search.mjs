@@ -20,6 +20,21 @@ function sameHand(a, b, w, h) {
   return Math.hypot((a.palmX - b.palmX) * w, (a.palmY - b.palmY) * h) < Math.max(12, span * 0.46);
 }
 
+// A tight crop can mistake fingers of an already detected palm for a whole second hand.
+export function nestedHand(first, second, a, b, w, h) {
+  const overlap = (u, du, v, dv) =>
+    Math.max(0, Math.min(u+du/2,v+dv/2) - Math.max(u-du/2,v-dv/2));
+  const area = overlap(a.x,a.w,b.x,b.w) * overlap(a.y,a.h,b.y,b.h);
+  if (area < .62*Math.min(a.w*a.h,b.w*b.h)) return false;
+  const spanA = Math.max(a.w*w,a.h*h), spanB = Math.max(b.w*w,b.h*h);
+  if (Math.min(spanA,spanB) > .78*Math.max(spanA,spanB)) return false;
+  const axis = points => [(points[9].x-points[0].x)*w, (points[9].y-points[0].y)*h];
+  const [ax,ay] = axis(first), [bx,by] = axis(second);
+  if (ax*bx+ay*by < .76*Math.hypot(ax,ay)*Math.hypot(bx,by)) return false;
+  const [small,big] = spanA < spanB ? [first,second] : [second,first];
+  return big.some(p => Math.hypot((p.x-small[0].x)*w,(p.y-small[0].y)*h) < .18*Math.max(spanA,spanB));
+}
+
 function relativeSpan(box, aspect) {
   return Math.max(box.w * aspect, box.h) / Math.min(aspect, 1);
 }
@@ -77,15 +92,15 @@ export class HandSearch {
     console.warn('AuraVR: se reintentará la búsqueda regional.', error);
   }
 
-  useTrackedCrops(tracks, time, aspect) {
+  useTrackedCrops(tracks, time, aspect, allowSolo = false) {
     // Give the full-frame detector regular chances to find a hand that moved
     // outside its crop. Use the magnified crops between those passes.
-    return this.detector && time - this.lastFullFrame < 210 && tracks.every((track, side) =>
-      track.bounds && time - track.seenAt < 175 && canUseTightCrop(track, aspect) &&
-      this.failedTrack[side] !== track.seenAt);
+    const recent = tracks.filter(track => track.bounds && time - track.seenAt < 175);
+    return this.detector && recent.length >= (allowSolo ? 1 : 2) && time - this.lastFullFrame < (recent.length === 1 ? 100 : 210) &&
+      recent.every(track => canUseTightCrop(track, aspect) && this.failedTrack[tracks.indexOf(track)] !== track.seenAt);
   }
 
-  async recover(result, image, time, tracks, primaryMs, trackedCrops, imageMotion, singleProfile) {
+  async recover(result, image, time, tracks, primaryMs, trackedCrops, imageMotion, arms) {
     if (!trackedCrops) this.lastFullFrame = time;
     if (result.landmarks.length >= 2) return;
     const startedAt = performance.now();
@@ -96,8 +111,6 @@ export class HandSearch {
       if (!this.scanAnchor || Math.hypot(palm.palmX - this.scanAnchor.palmX,
           (palm.palmY - this.scanAnchor.palmY) * h / w) > 0.17) {
         this.scanAnchor = palm;
-        this.tile = 0;
-        this.entryProbe = 0;
         this.nextScan = time;
       }
     } else {
@@ -106,15 +119,17 @@ export class HandSearch {
     const recent = tracks.map((track, side) => {
       const shift = imageMotion.get(track.id);
       return { track, side, shift: shift?.referenceTime === track.seenAt ? shift : null };
-    }).filter(({track}) => track.bounds && time - track.seenAt < 650);
-    const searchingForSecond = singleProfile && boxes.length === 1 && recent.length < 2;
+    }).filter(({track}) => track.bounds && (time-track.seenAt < 650 ||
+      (boxes.length === 1 && time-track.seenAt < 1400 && Math.floor(time/100) % 3 === 0)));
+    const searchingForSecond = boxes.length === 1 && recent.length < 2;
     let hints = [];
     try { hints = this.motion?.observe(image, time) ?? []; }
     catch { this.motion = null; } // Some browsers cannot read the thumbnail back.
+    const freshArm = arms?.hints?.length && arms.time !== this.lastArmProbe && time >= arms.time && time-arms.time <= 220;
     const incomingMotion = searchingForSecond && time - this.lastSoloDiscovery >= 105 && hints.find(hint =>
       hint.score > 3600 && Math.hypot(hint.x - boxes[0].palmX, (hint.y - boxes[0].palmY) * h / w) >
         Math.max(0.14, 1.3 * Math.max(boxes[0].w, boxes[0].h * h / w)));
-    if (searchingForSecond && !incomingMotion && time < this.nextSoloDiscovery) return;
+    if (searchingForSecond && !incomingMotion && !freshArm && time < this.nextSoloDiscovery) return;
     // One full-frame palm can account for only one track, even as the wrists cross.
     let visible = null, closest = Infinity;
     if (boxes.length) {
@@ -134,7 +149,7 @@ export class HandSearch {
     // A lone, established hand should not pay for a second detector every frame.
     // If a known hand drops out, search immediately so its controls stay responsive.
     if (!searchingForSecond && !missing.length && time < this.nextProbe) return;
-    if (!searchingForSecond && !missing.length && !hints.length && time < this.nextScan) return;
+    if (!searchingForSecond && !missing.length && !freshArm && !hints.length && time < this.nextScan) return;
     const shortEdge = Math.min(w, h);
     let attempts = 0;
     // Two distant palms may both need a crop. Reserve a third attempt for
@@ -148,7 +163,8 @@ export class HandSearch {
       for (let i = 0; i < found.landmarks.length && boxes.length < 2; i++) {
         const points = project ? found.landmarks[i].map(project) : found.landmarks[i];
         const box = handBounds(points);
-        if (boxes.some(other => sameHand(box, other, w, h))) continue;
+        if (boxes.some((other, j) => sameHand(box, other, w, h) ||
+            nestedHand(result.landmarks[j], points, other, box, w, h))) continue;
         result.landmarks.push(points);
         result.worldLandmarks.push(found.worldLandmarks[i]);
         result.handedness.push(found.handedness[i]);
@@ -157,13 +173,9 @@ export class HandSearch {
     };
     if (searchingForSecond) {
       this.lastSoloDiscovery = time;
-      this.nextSoloDiscovery = time + 155;
-      // Alternate a whole-frame discovery pass for a new nearby hand with
-      // magnified search, even when movement keeps triggering early scans.
-      if (this.soloDiscoveryRounds++ % 3 === 0) {
-        appendHands(discardInvalidObservations(this.detector.detect(image), aspect));
-        return;
-      }
+      // VIDEO mode already searches the full image for two palms. Spend this pass on a crop.
+      this.nextSoloDiscovery = time + 105;
+      this.soloDiscoveryRounds++;
     }
     const search = async (x, y, extent) => {
       attempts++;
@@ -181,7 +193,18 @@ export class HandSearch {
         this.nextProbe = time + (result.landmarks.length ? 92 : 0);
       }
     };
-    if (incomingMotion) {
+    if (freshArm) {
+      const unseen = arms.hints.filter(hint => !boxes.some(box =>
+        Math.hypot((box.palmX-hint.x)*w, (box.palmY-hint.y)*h) < Math.max(box.w*w, box.h*h)));
+      if (unseen.length) {
+        this.lastArmProbe = arms.time;
+        this.armRound = (this.armRound ?? 0) + 1;
+        const hint = unseen[this.armRound % unseen.length];
+        await search(hint.x, hint.y, hint.extent * h);
+        if (boxes.length === 2 || outOfTime()) return;
+      }
+    }
+    if (incomingMotion && this.soloDiscoveryRounds % 4 !== 0) {
       await search(incomingMotion.x, incomingMotion.y, shortEdge * 0.43);
       return;
     }
@@ -230,7 +253,7 @@ export class HandSearch {
       // Keep a small, distant palm large in the crop. Widen the next attempt after a miss.
       const size = Math.max(shortEdge * 0.19, span * 2.2) + padding;
       // On a longer loss, alternate the last observed position with the motion prediction.
-      const lead = age > 140 && retry ? 0 : 1;
+      const lead = retry ? 0 : 1;
       const found = await search(b.x + lead * motion.x, b.y + lead * motion.y, size * (retry ? 1.32 : 1));
       this.failedTrack[side] = found || retry ? null : track.seenAt;
       this.retryAfter[side] = found ? 0 : time + (age < 450 ? 30 : 65);
@@ -241,11 +264,9 @@ export class HandSearch {
       const x = boxes[0].palmX;
       side = x < 0.44 ? 1 : x > 0.56 ? -1 : this.searchSide || 1;
     }
-    if (side !== this.searchSide) {
-      this.tile = 0;
-      this.entryProbe = 0;
-      this.searchSide = side;
-    }
+    // Keep the sweep direction stable for a complete pass when the visible palm crosses center.
+    if (this.tile === 0 && this.scans % 2 === 0) this.searchSide = side;
+    side = this.searchSide;
     this.nextScan = time + (boxes.length ? 160 : 40);
     // Probe where arms normally enter the image before sweeping the whole field.
     // If a palm is already visible, start across from it at a similar height.

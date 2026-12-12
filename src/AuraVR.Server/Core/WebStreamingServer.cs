@@ -186,7 +186,7 @@ public partial class WebStreamingServer : IDisposable
     }
 
     private bool CameraControllersAllowed => _config.AllowCameraControllers && _config.SourceMode == CaptureSourceMode.SteamVR;
-    private bool VioAvailable => _config.EnableSpatialTracking && _config.SourceMode == CaptureSourceMode.SteamVR;
+    private bool VioAvailable => _body == null && _config.EnableSpatialTracking && _config.SourceMode == CaptureSourceMode.SteamVR;
 
     public void NotifyViewerSettingsChanged()
     {
@@ -194,11 +194,14 @@ public partial class WebStreamingServer : IDisposable
             _ = SendLensConfigToClientAsync(client, _cts?.Token ?? CancellationToken.None);
     }
 
-    public void RecenterView()
+    public void RecenterView() => RecenterView(resetBodyAxes: false);
+
+    private void RecenterView(bool resetBodyAxes)
     {
         lock (_trackingLock)
         {
             _headTracker.Recenter();
+            _body?.Recenter(resetBodyAxes ? null : _lastBrowserGyro?.Rotation);
             _spatialHead.Reset();
             _vioTimeline.Clear();
             _pendingVioFrame = null;
@@ -701,7 +704,8 @@ public partial class WebStreamingServer : IDisposable
                             !_spatialHead.HasPosition(now) && now - _lastNativeRotationMs > 120)
                         {
                             var view = _config.SourceMode == CaptureSourceMode.SteamVR
-                                ? _spatialHead.Fallback(pose) : new SpatialHeadSample(pose, pose, Vector3.Zero);
+                                ? _body?.Apply(pose, now) ?? _spatialHead.Fallback(pose)
+                                : new SpatialHeadSample(pose, pose, Vector3.Zero);
                             if (CameraControllersAllowed && !_vioClient.HasValue) _cameraHands.AddHeadPose(view.Camera, sensorTimeMs);
                             PublishHead(view, ageMicros: null);
                         }

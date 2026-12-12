@@ -4,10 +4,10 @@
 
 **Tu PC renderiza el juego. Tu teléfono te lleva dentro.**
 
-[![Descargar el servidor para Windows x64 (ZIP)](docs/imagenes/descarga-windows.svg)](https://github.com/Fliparexx/AuraVR/releases/download/v0.4.4/AuraVR-v0.4.4-win-x64.zip)
+[![Descargar el servidor para Windows x64 (ZIP)](docs/imagenes/descarga-windows.svg)](https://github.com/Fliparexx/AuraVR/releases/download/v0.4.5/AuraVR-v0.4.5-win-x64.zip)
 [![Descargar la app para Android ARM64 (APK)](docs/imagenes/descarga-android.svg)](https://github.com/Fliparexx/AuraVR/releases/download/v0.4.3/AuraVR-VIO-v0.4.3-android-arm64.apk)
 
-[Ver capturas](#capturas-de-auravr) · [Primeros pasos](#empezar) · [Gestos de las manos](#mandos-por-cámara-en-steamvr) · [Configurar 6DoF](docs/seguimiento-6dof.md) · [Novedades de la versión 0.4.4](https://github.com/Fliparexx/AuraVR/releases/tag/v0.4.4)
+[Ver capturas](#capturas-de-auravr) · [Primeros pasos](#empezar) · [Gestos de las manos](#mandos-por-cámara-en-steamvr) · [Webcam y 6DoF](#posición-de-cabeza-6dof) · [Novedades de la versión 0.4.5](https://github.com/Fliparexx/AuraVR/releases/tag/v0.4.5)
 
 </div>
 
@@ -15,7 +15,7 @@ Coloca tu teléfono en un visor Cardboard, escanea el QR de AuraVR y abre tu jue
 
 | 🎮 La imagen | 🖐️ Tus manos | 🧭 El visor |
 | --- | --- | --- |
-| Ajusta la transmisión H.264 hasta 4K, el bitrate y la nitidez. | La cámara trasera convierte cada mano en un mando independiente. Junta pulgar e índice para disparar y cierra el puño para agarrar. | Mira alrededor con el giroscopio. Con la app Android y una calibración cámara–IMU válida, OpenVINS añade seguimiento posicional 6DoF. |
+| Ajusta la transmisión H.264 hasta 4K, el bitrate y la nitidez. | La cámara trasera convierte cada mano en un mando independiente. Junta pulgar e índice para disparar y cierra el puño para agarrar. | Gira con el giroscopio del móvil. Para desplazarte, prueba la webcam del PC o usa OpenVINS con una calibración cámara–IMU válida. |
 
 ## Capturas de AuraVR
 
@@ -78,6 +78,18 @@ La transmisión está disponible en la red local mientras el servidor está acti
 Cada mando se activa de forma independiente. Si pierdes una mano de vista, solo se liberan los botones de esa mano. Con AuraVR VIO activo, los mandos pueden usar los fotogramas de la sesión de cámara de Android y la pose 6DoF correspondiente a su instante de captura. La profundidad de cada mano sigue siendo aproximada. Si un juego no asigna los botones automáticamente, abre los ajustes de mandos de SteamVR y asigna las acciones de los mandos AuraVR.
 
 ## Posición de cabeza 6DoF
+
+### Webcam del PC y giroscopio del móvil (experimental)
+
+1. En Windows elige **SteamVR directo → SteamVR y Registro → Body tracking · Webcam PC**. El panel usa Microsoft Edge WebView2 y el modelo local de MediaPipe Pose. Puedes probarlo antes de iniciar el servidor.
+2. Pulsa **Activar cámara** y concede el permiso. Coloca el portátil fijo y nivelado, a una altura que permita ver los hombros y las caderas al agacharte. Una sola persona debe ocupar el encuadre.
+3. Introduce la distancia horizontal inicial de la cámara al torso y la longitud del hombro a la cadera del mismo lado, en centímetros. Los valores iniciales son ejemplos. Si OpenVINS está en ejecución, detén su seguimiento en Android. Pulsa **Centrar en 5 s y usar en SteamVR** y colócate mirando al portátil. Quédate quieto hasta que aparezcan los valores XYZ.
+4. Comprueba una distancia conocida en cada dirección. Al ir a tu derecha aumenta X, al agacharte baja Y y al acercarte baja Z. Gira despacio en el sitio, incluida la vista de espaldas. Si las lecturas cambian mucho o se pierde la posición, comprueba el encuadre, la iluminación y las medidas.
+5. Deja el panel abierto, conecta el visor al servidor y recentra mirando al portátil con doble toque o **Ctrl + Alt + R**. Para volver a OpenVINS, pulsa **Detener** en el panel e inicia de nuevo el seguimiento en Android. Los archivos de calibración son independientes de la webcam.
+
+El móvil mide la rotación. La webcam estima el desplazamiento a partir del centro de los hombros y el tamaño aparente del torso. Girar de perfil, inclinarse o tapar las caderas puede alterar la profundidad o interrumpir el seguimiento. Si se pierde el torso, se conserva el último desplazamiento y se sigue usando el giroscopio. El panel muestra la pérdida y recupera el movimiento gradualmente. La imagen se procesa en el PC.
+
+### OpenVINS en Android
 
 El componente Android AuraVR VIO usa OpenVINS para combinar una cámara trasera, el acelerómetro y el giroscopio. Escanea el QR de conexión desde la app para usar el visor por Wi-Fi. El 6DoF requiere una calibración cámara–IMU válida para el teléfono y la configuración de captura. El ajuste cámara–ojos se mide en el visor y se conserva por separado. [Instalación, calibración y pruebas](docs/seguimiento-6dof.md)
 

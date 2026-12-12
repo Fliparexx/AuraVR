@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; media-src 'self' blob:; object-src 'none'; frame-src 'none'">
+<title>AuraVR · Webcam</title>
+<style>
+  :root {color-scheme:dark; font:15px/1.4 "Segoe UI",sans-serif; background:#0d1017; color:#eef4ff}
+  body {margin:20px auto; width:min(92%,640px)}
+  h1 {font-size:22px; margin:0}
+  p {margin:8px 0 12px; color:#bac7df}
+  canvas {display:block; width:100%; max-height:42vh; object-fit:contain; background:#080b11; border-radius:12px; transform:scaleX(-1)}
+  section {display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:12px 0}
+  input,select,button {font:inherit; padding:7px; background:#1f293b; border:1px solid #435473; border-radius:6px}
+  input {width:65px}
+  select {flex:1; min-width:150px; max-width:100%}
+  button {cursor:pointer; padding-inline:14px; font-weight:600}
+  button:disabled {opacity:.5; cursor:default}
+  #center {background:#80e7f3; color:#0c1927}
+  output {display:block; color:#80e7f3; font-variant-numeric:tabular-nums; margin-top:8px}
+</style>
+<h1>Seguimiento corporal · 6DoF experimental</h1>
+<p>Coloca la cámara fija y nivelada. Mantén hombros y caderas a la vista, incluso al agacharte. La imagen se procesa en esta PC.</p>
+<section><select id="camera" aria-label="Webcam"><option value="">Cámara predeterminada</option></select>
+<button id="start">Activar cámara</button><button id="stop" disabled>Detener</button></section>
+<canvas width="640" height="360"></canvas>
+<output id="state">Activa la webcam y acepta el permiso de cámara.</output>
+<section>
+<label>Distancia a la cámara (cm) <input type="number" required min="50" max="600" value="180" id="distance"></label>
+<label>Hombro a cadera (cm) <input type="number" required min="25" max="85" value="50" id="torso"></label>
+</section>
+<section><button id="center" disabled>Centrar en 5 s y usar en SteamVR</button><span id="stats"></span></section>
+<output id="position"></output>
+<p>Introduce tus medidas reales. Mira al portátil y quédate quieto al centrar. X hacia tu derecha, Y hacia arriba y Z al alejarte. La profundidad es aproximada.</p>
+<p>El móvil aporta los giros. Mientras uses la webcam, OpenVINS queda en pausa. Mantén este panel abierto. Al detenerlo, puedes volver a iniciar OpenVINS en Android.</p>
+<script type="module" src="./camera.js"></script>
+</html>

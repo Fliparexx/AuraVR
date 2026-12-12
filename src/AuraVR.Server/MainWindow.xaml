@@ -400,7 +400,8 @@
                                 <TextBlock Text="Integración Nativa con SteamVR (Driver IVRVirtualDisplay)" FontSize="14" FontWeight="Bold" Margin="0,0,0,6"/>
                                 <TextBlock x:Name="LblSteamVrStatus" Text="Detectando SteamVR..." FontSize="12" Foreground="#93C5FD" Margin="0,0,0,10" TextWrapping="Wrap"/>
                                 <TextBlock x:Name="LblSteamVrFrames" Foreground="{StaticResource TextMuted}" Margin="0,0,0,10" TextWrapping="Wrap"/>
-                                <ToggleButton x:Name="SwSpatialTracking" Content="Seguimiento posicional (6DoF)"
+                                <WrapPanel>
+                                <ToggleButton x:Name="SwSpatialTracking" Content="Seguimiento posicional (6DoF)" ToolTip="Usa OpenVINS y la calibración del teléfono"
                                               Checked="AnyVideoSettingChanged" Unchecked="AnyVideoSettingChanged"
                                               Foreground="{StaticResource TextPrimary}" Cursor="Hand" HorizontalAlignment="Left" Margin="0,0,0,8">
                                     <ToggleButton.Template>
@@ -431,6 +432,9 @@
                                         </ControlTemplate>
                                     </ToggleButton.Template>
                                 </ToggleButton>
+                                <Button x:Name="BtnBody" Content="Body tracking · Webcam PC" Click="OpenBodyTracking" Margin="10,0,0,8" Background="#33466B"/>
+                                </WrapPanel>
+                                <TextBlock x:Name="BodyFeedback" Visibility="Collapsed" Foreground="#80E7F3" Margin="0,0,0,8" TextWrapping="Wrap"/>
                                 <CheckBox x:Name="ChkCameraControllers" Content="Permitir mandos por cámara"
                                           Checked="AnyVideoSettingChanged" Unchecked="AnyVideoSettingChanged" Margin="0,0,0,10"/>
 

@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _telemetryTimer;
     private bool _loadingUi = true;
     private bool _isRunning;
+    private BodyWindow? _bodyWindow;
     private bool _usbQrSelected;
     private string _phoneUrl = "";
     private List<NativeMonitorInfo> _monitors = new();
@@ -124,6 +125,7 @@ public partial class MainWindow : Window
         ChkStreamAudio.IsChecked = _config.StreamAudio;
         ChkCameraControllers.IsChecked = _config.AllowCameraControllers;
         SwSpatialTracking.IsChecked = _config.EnableSpatialTracking;
+        BtnBody.IsEnabled = _config.SourceMode == CaptureSourceMode.SteamVR;
         SwSpatialTracking.IsEnabled = _config.SourceMode == CaptureSourceMode.SteamVR;
 
         CmbLensProfile.SelectedIndex = Math.Clamp(_config.LensProfileIndex, 0, AppConfig.LensProfiles.Count - 1);
@@ -270,6 +272,7 @@ public partial class MainWindow : Window
             }
             else
             {
+                _bodyWindow?.Close();
                 await _server.StopAsync();
                 _isRunning = false;
                 UpdateQrForSelectedIp();
@@ -305,8 +308,32 @@ public partial class MainWindow : Window
         StatusBadgeText.Foreground = new SolidColorBrush(Color.FromRgb(110, 231, 183));
     }
 
+    private void OpenBodyTracking(object sender, RoutedEventArgs e)
+    {
+        if (_bodyWindow != null)
+        {
+            _bodyWindow.WindowState = WindowState.Normal;
+            _bodyWindow.Activate();
+            return;
+        }
+        _bodyWindow = new BodyWindow(_server) { Owner = this };
+        _bodyWindow.Closed += (_, _) =>
+        {
+            _bodyWindow = null;
+            BodyFeedback.Visibility = Visibility.Collapsed;
+            SwSpatialTracking.IsEnabled = _config.SourceMode == CaptureSourceMode.SteamVR;
+        };
+        _bodyWindow.Show();
+    }
+
     private void TelemetryTimer_Tick(object? sender, EventArgs e)
     {
+        if (_bodyWindow != null)
+        {
+            BodyFeedback.Visibility = Visibility.Visible;
+            BodyFeedback.Text = "Webcam · " + _server.BodyStatus;
+            SwSpatialTracking.IsEnabled = !_bodyWindow.Tracking;
+        }
         var t = _server.GetTelemetry();
         LblFpsEncode.Text = $"{t.ActualFps:0.0} fps · {t.EncodeMs:0.0} ms";
         LblMbps.Text = $"{t.Mbps:0.0} Mbps";
@@ -351,7 +378,9 @@ public partial class MainWindow : Window
         _config.StreamAudio = ChkStreamAudio.IsChecked == true;
         _config.AllowCameraControllers = ChkCameraControllers.IsChecked == true;
         _config.EnableSpatialTracking = SwSpatialTracking.IsChecked == true;
-        SwSpatialTracking.IsEnabled = _config.SourceMode == CaptureSourceMode.SteamVR;
+        BtnBody.IsEnabled = _config.SourceMode == CaptureSourceMode.SteamVR;
+        if (!BtnBody.IsEnabled) _bodyWindow?.Close();
+        SwSpatialTracking.IsEnabled = BtnBody.IsEnabled && _bodyWindow?.Tracking != true;
 
         _config.LensProfileIndex = Math.Max(0, CmbLensProfile.SelectedIndex);
         _config.LensK1 = (float)SldK1.Value;

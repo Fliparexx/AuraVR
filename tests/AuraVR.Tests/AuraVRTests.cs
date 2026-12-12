@@ -19,6 +19,42 @@ namespace AuraVR.Tests;
 public class AuraVRTests
 {
     [Fact]
+    public async Task WebcamDisplacementReachesNativePoseAndReleasesOnStop()
+    {
+        var config = new AppConfig { SourceMode = CaptureSourceMode.SteamVR, StreamAudio = false,
+            HttpPort = 18087, HttpsPort = 18447, NeckModelEnabled = false };
+        using var server = new WebStreamingServer(config);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await server.StartAsync();
+        try
+        {
+            using var ws = new ClientWebSocket();
+            await ws.ConnectAsync(new Uri("ws://127.0.0.1:18087/ws"), timeout.Token);
+            using var memory = System.IO.MemoryMappedFiles.MemoryMappedFile.OpenExisting(@"Local\AuraVR_Control_v2");
+            using var pose = memory.CreateViewAccessor();
+            var gyro = new byte[20];
+            gyro[0] = 0x10;
+            BitConverter.TryWriteBytes(gyro.AsSpan(16), 1f);
+            Assert.True(server.StartBody(new TorsoFrame(0, 0, .25f), 2, .5f));
+            for (int i = 0; i < 45; i++)
+            {
+                server.ObserveBody(new TorsoFrame(.1f, -.1f, .3f), 0);
+                await ws.SendAsync(gyro, WebSocketMessageType.Binary, true, timeout.Token);
+                await Task.Delay(20, timeout.Token);
+            }
+            // XYZ doubles in AuraVRControlShm v2, shared with the SteamVR driver.
+            Assert.InRange(pose.ReadDouble(72), .14, .19);
+            Assert.InRange(pose.ReadDouble(80), 1.46, 1.51);
+            Assert.InRange(pose.ReadDouble(88), -.36, -.30);
+            server.StopBody();
+            await ws.SendAsync(gyro, WebSocketMessageType.Binary, true, timeout.Token);
+            while (pose.ReadDouble(72) != 0) await Task.Delay(10, timeout.Token);
+            Assert.True(config.EnableSpatialTracking);
+        }
+        finally { await server.StopAsync(); }
+    }
+
+    [Fact]
     public void HeadTrackingProcessor_AutoCentersAndRecentersYaw()
     {
         var proc = new HeadTrackingProcessor();

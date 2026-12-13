@@ -38,12 +38,12 @@ Las traducciones se incluyen en la instalación y funcionan sin internet. Parte 
 
 **En Windows** eliges la resolución, los FPS y la nitidez antes de iniciar el servidor. La captura muestra el panel de vídeo en reposo, con la dirección de red oculta.
 
-[![Servidor de Windows con los ajustes de resolución, bitrate, nitidez y audio](../../docs/imagenes/servidor-windows.png)](../../docs/imagenes/servidor-windows.png)
+[![Servidor de Windows con los ajustes de resolución, bitrate, nitidez y audio](../../docs/imagenes/es/servidor-windows.png)](../../docs/imagenes/es/servidor-windows.png)
 
-**En Android** pulsas **Escanear QR de la PC** para vincular el teléfono por Wi-Fi. Desde esta pantalla también puedes abrir el visor o probar el seguimiento 6DoF. Captura de la interfaz de AuraVR 0.4.3 en un emulador Android.
+**En Android** pulsas **Escanear QR de la PC** para vincular el teléfono por Wi-Fi. Desde esta pantalla también puedes abrir el visor o probar el seguimiento 6DoF. Captura de la interfaz de AuraVR 0.4.8 en un emulador Android.
 
 <p align="center">
-  <a href="../../docs/imagenes/conexion-android.png"><img src="../../docs/imagenes/conexion-android.png" width="320" alt="Pantalla inicial de Android con el botón Abrir visor, la conexión Wi-Fi y los controles de seguimiento 6DoF"></a>
+  <a href="../../docs/imagenes/es/conexion-android.png"><img src="../../docs/imagenes/es/conexion-android.png" width="320" alt="Pantalla inicial de Android con el botón Abrir visor, la conexión Wi-Fi y los controles de seguimiento 6DoF"></a>
 </p>
 
 <a name="start"></a>

@@ -38,12 +38,12 @@ Les traductions fonctionnent hors ligne. Certaines sont automatiques. Pour [sign
 
 Sous Windows, réglez la résolution, la fréquence d’images et la netteté avant de démarrer le serveur. Le panneau vidéo est ici au repos et l’adresse réseau est masquée.
 
-[![Serveur Windows avec réglages de résolution, de débit, de netteté et de son](../../docs/imagenes/servidor-windows.png)](../../docs/imagenes/servidor-windows.png)
+[![Serveur Windows avec réglages de résolution, de débit, de netteté et de son](../../docs/imagenes/fr/servidor-windows.png)](../../docs/imagenes/fr/servidor-windows.png)
 
-Sous Android, touchez **Scanner le QR du PC** pour associer le téléphone en Wi-Fi. Vous pouvez aussi ouvrir le lecteur ou tester le suivi 6DoF. Capture d’AuraVR 0.4.3 sur un émulateur Android.
+Sous Android, touchez **Scanner le QR du PC** pour associer le téléphone en Wi-Fi. Vous pouvez aussi ouvrir le lecteur ou tester le suivi 6DoF. Capture d’AuraVR 0.4.8 sur un émulateur Android.
 
 <p align="center">
-  <a href="../../docs/imagenes/conexion-android.png"><img src="../../docs/imagenes/conexion-android.png" width="320" alt="Accueil Android avec connexion Wi-Fi, lecteur et commandes 6DoF"></a>
+  <a href="../../docs/imagenes/fr/conexion-android.png"><img src="../../docs/imagenes/fr/conexion-android.png" width="320" alt="Accueil Android avec connexion Wi-Fi, lecteur et commandes 6DoF"></a>
 </p>
 
 <a name="start"></a>

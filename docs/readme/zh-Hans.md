@@ -38,12 +38,12 @@
 
 在 Windows 上，先选择分辨率、帧率和锐度，再启动服务器。下图展示的是尚未开始传输的视频面板，网络地址已隐藏。
 
-[![Windows 服务器的分辨率、码率、锐度和音频设置](../../docs/imagenes/servidor-windows.png)](../../docs/imagenes/servidor-windows.png)
+[![Windows 服务器的分辨率、码率、锐度和音频设置](../../docs/imagenes/zh-Hans/servidor-windows.png)](../../docs/imagenes/zh-Hans/servidor-windows.png)
 
-在 Android 上点按「<strong>扫描电脑上的二维码</strong>」即可通过 Wi-Fi 配对。也可以从这里打开查看器或测试 6DoF 追踪。下图是 Android 模拟器中的 AuraVR 0.4.3。
+在 Android 上点按「<strong>扫描电脑上的二维码</strong>」即可通过 Wi-Fi 配对。也可以从这里打开查看器或测试 6DoF 追踪。下图是 Android 模拟器中的 AuraVR 0.4.8。
 
 <p align="center">
-  <a href="../../docs/imagenes/conexion-android.png"><img src="../../docs/imagenes/conexion-android.png" width="320" alt="Android 首页的 Wi-Fi 配对、查看器和 6DoF 控件"></a>
+  <a href="../../docs/imagenes/zh-Hans/conexion-android.png"><img src="../../docs/imagenes/zh-Hans/conexion-android.png" width="320" alt="Android 首页的 Wi-Fi 配对、查看器和 6DoF 控件"></a>
 </p>
 
 <a name="start"></a>

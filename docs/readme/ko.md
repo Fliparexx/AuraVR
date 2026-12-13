@@ -38,12 +38,12 @@ AuraVR QR 코드를 스캔하고 스마트폰을 Cardboard 헤드셋에 끼운 �
 
 Windows에서 서버를 시작하기 전에 해상도, FPS, 선명도를 설정합니다. 아래 화면은 전송 대기 상태이며 네트워크 주소는 가렸습니다.
 
-[![해상도, 비트 전송률, 선명도, 오디오 설정이 있는 Windows 서버](../../docs/imagenes/servidor-windows.png)](../../docs/imagenes/servidor-windows.png)
+[![해상도, 비트 전송률, 선명도, 오디오 설정이 있는 Windows 서버](../../docs/imagenes/ko/servidor-windows.png)](../../docs/imagenes/ko/servidor-windows.png)
 
-Android에서 <strong>PC의 QR 코드 스캔</strong> 버튼을 눌러 Wi-Fi로 연결하세요. 여기서 뷰어를 열거나 6DoF 추적을 테스트할 수도 있습니다. Android 에뮬레이터에서 실행한 AuraVR 0.4.3 화면입니다.
+Android에서 <strong>PC의 QR 코드 스캔</strong> 버튼을 눌러 Wi-Fi로 연결하세요. 여기서 뷰어를 열거나 6DoF 추적을 테스트할 수도 있습니다. Android 에뮬레이터에서 실행한 AuraVR 0.4.8 화면입니다.
 
 <p align="center">
-  <a href="../../docs/imagenes/conexion-android.png"><img src="../../docs/imagenes/conexion-android.png" width="320" alt="Wi-Fi 연결, 뷰어 및 6DoF 제어 기능이 있는 Android 홈 화면"></a>
+  <a href="../../docs/imagenes/ko/conexion-android.png"><img src="../../docs/imagenes/ko/conexion-android.png" width="320" alt="Wi-Fi 연결, 뷰어 및 6DoF 제어 기능이 있는 Android 홈 화면"></a>
 </p>
 
 <a name="start"></a>

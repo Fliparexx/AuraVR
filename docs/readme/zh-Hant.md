@@ -38,12 +38,12 @@
 
 在 Windows 上，先選擇解析度、影格率和銳度，再啟動伺服器。下圖展示的是尚未開始傳輸的影片面板，網路位址已隱藏。
 
-[![Windows 伺服器的解析度、位元速率、銳度和音訊設定](../../docs/imagenes/servidor-windows.png)](../../docs/imagenes/servidor-windows.png)
+[![Windows 伺服器的解析度、位元速率、銳度和音訊設定](../../docs/imagenes/zh-Hant/servidor-windows.png)](../../docs/imagenes/zh-Hant/servidor-windows.png)
 
-在 Android 上輕觸「<strong>掃描電腦上的二維碼</strong>」即可透過 Wi-Fi 配對。也可以從這裡開啟檢視器或測試 6DoF 追蹤。下圖是 Android 模擬器中的 AuraVR 0.4.3。
+在 Android 上輕觸「<strong>掃描電腦上的二維碼</strong>」即可透過 Wi-Fi 配對。也可以從這裡開啟檢視器或測試 6DoF 追蹤。下圖是 Android 模擬器中的 AuraVR 0.4.8。
 
 <p align="center">
-  <a href="../../docs/imagenes/conexion-android.png"><img src="../../docs/imagenes/conexion-android.png" width="320" alt="Android 首頁的 Wi-Fi 配對、檢視器和 6DoF 控制元件"></a>
+  <a href="../../docs/imagenes/zh-Hant/conexion-android.png"><img src="../../docs/imagenes/zh-Hant/conexion-android.png" width="320" alt="Android 首頁的 Wi-Fi 配對、檢視器和 6DoF 控制元件"></a>
 </p>
 
 <a name="start"></a>

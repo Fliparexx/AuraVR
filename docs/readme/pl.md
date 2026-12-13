@@ -38,12 +38,12 @@ Tłumaczenia działają offline. Część powstała automatycznie. [Zgłaszając
 
 W Windows wybierz rozdzielczość, liczbę klatek i ostrość przed uruchomieniem serwera. Panel pokazano przed rozpoczęciem transmisji, z ukrytym adresem sieciowym.
 
-[![Serwer Windows z ustawieniami rozdzielczości, przepływności, ostrości i dźwięku](../../docs/imagenes/servidor-windows.png)](../../docs/imagenes/servidor-windows.png)
+[![Serwer Windows z ustawieniami rozdzielczości, przepływności, ostrości i dźwięku](../../docs/imagenes/pl/servidor-windows.png)](../../docs/imagenes/pl/servidor-windows.png)
 
-Na Androidzie dotknij **Zeskanuj kod QR z komputera**, aby sparować urządzenia przez Wi-Fi. Tu możesz też otworzyć widok VR lub sprawdzić śledzenie 6DoF. Zrzut z AuraVR 0.4.3 w emulatorze Androida.
+Na Androidzie dotknij **Zeskanuj kod QR z komputera**, aby sparować urządzenia przez Wi-Fi. Tu możesz też otworzyć widok VR lub sprawdzić śledzenie 6DoF. Zrzut z AuraVR 0.4.8 w emulatorze Androida.
 
 <p align="center">
-  <a href="../../docs/imagenes/conexion-android.png"><img src="../../docs/imagenes/conexion-android.png" width="320" alt="Ekran główny Androida z parowaniem Wi-Fi, widokiem VR i opcjami 6DoF"></a>
+  <a href="../../docs/imagenes/pl/conexion-android.png"><img src="../../docs/imagenes/pl/conexion-android.png" width="320" alt="Ekran główny Androida z parowaniem Wi-Fi, widokiem VR i opcjami 6DoF"></a>
 </p>
 
 <a name="start"></a>

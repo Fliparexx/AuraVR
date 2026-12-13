@@ -26,6 +26,12 @@ for (const [code, name] of Object.entries(languages)) {
       assert.deepEqual(targets(menu, base).map(url => url.href).sort(), pages);
     }
     const links = targets(text, base);
+    for (const name of ['servidor-windows.png', 'conexion-android.png']) {
+      const expected = new URL(`docs/imagenes/${code}/${name}`, root);
+      // Both the inline image and its full-size link must use this page's language.
+      const screenshots = links.filter(url => url.pathname.endsWith('/' + name));
+      assert.deepEqual(screenshots.map(url => url.href), [expected.href, expected.href]);
+    }
     for (const url of links) {
       if (url.hash) assert.ok(text.includes('<a name="' + url.hash.slice(1) + '"></a>'), url.href);
       else if (url.protocol === 'file:') assert.ok(existsSync(url), url.href);

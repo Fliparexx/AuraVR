@@ -38,12 +38,12 @@
 
 В Windows перед запуском сервера выберите разрешение, частоту кадров и резкость. На снимке показана панель видео до начала трансляции. Сетевой адрес скрыт.
 
-[![Сервер Windows с настройками разрешения, битрейта, резкости и звука](../../docs/imagenes/servidor-windows.png)](../../docs/imagenes/servidor-windows.png)
+[![Сервер Windows с настройками разрешения, битрейта, резкости и звука](../../docs/imagenes/ru/servidor-windows.png)](../../docs/imagenes/ru/servidor-windows.png)
 
-На Android нажмите **Сканировать QR-код с ПК** для подключения по Wi-Fi. Здесь же можно открыть режим VR или проверить 6DoF. Снимок AuraVR 0.4.3 в эмуляторе Android.
+На Android нажмите **Сканировать QR-код с ПК** для подключения по Wi-Fi. Здесь же можно открыть режим VR или проверить 6DoF. Снимок AuraVR 0.4.8 в эмуляторе Android.
 
 <p align="center">
-  <a href="../../docs/imagenes/conexion-android.png"><img src="../../docs/imagenes/conexion-android.png" width="320" alt="Главный экран Android с подключением по Wi-Fi, режимом VR и настройками 6DoF"></a>
+  <a href="../../docs/imagenes/ru/conexion-android.png"><img src="../../docs/imagenes/ru/conexion-android.png" width="320" alt="Главный экран Android с подключением по Wi-Fi, режимом VR и настройками 6DoF"></a>
 </p>
 
 <a name="start"></a>

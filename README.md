@@ -38,12 +38,12 @@ Translations work offline. Some were generated automatically. Please [report unc
 
 On Windows, choose the resolution, frame rate and sharpness before starting the server. The screenshot shows the idle video panel with the network address hidden.
 
-[![Windows server with resolution, bitrate, sharpness and audio settings](docs/imagenes/servidor-windows.png)](docs/imagenes/servidor-windows.png)
+[![Windows server with resolution, bitrate, sharpness and audio settings](docs/imagenes/en/servidor-windows.png)](docs/imagenes/en/servidor-windows.png)
 
-On Android, tap **Scan PC QR code** to pair over Wi-Fi. You can also open the viewer or test 6DoF tracking here. This screenshot shows AuraVR 0.4.3 on an Android emulator.
+On Android, tap **Scan PC QR code** to pair over Wi-Fi. You can also open the viewer or test 6DoF tracking here. This screenshot shows AuraVR 0.4.8 on an Android emulator.
 
 <p align="center">
-  <a href="docs/imagenes/conexion-android.png"><img src="docs/imagenes/conexion-android.png" width="320" alt="Android home screen with Wi-Fi pairing, viewer and 6DoF controls"></a>
+  <a href="docs/imagenes/en/conexion-android.png"><img src="docs/imagenes/en/conexion-android.png" width="320" alt="Android home screen with Wi-Fi pairing, viewer and 6DoF controls"></a>
 </p>
 
 <a name="start"></a>

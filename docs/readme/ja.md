@@ -38,12 +38,12 @@ AuraVR の QR コードを読み取り、スマートフォンを Cardboard ヘ�
 
 Windows ではサーバー起動前に解像度、FPS、鮮明さを設定できます。画像は配信開始前の映像パネルで、ネットワークアドレスは非表示にしています。
 
-[![解像度、ビットレート、鮮明さ、音声の設定がある Windows サーバー](../../docs/imagenes/servidor-windows.png)](../../docs/imagenes/servidor-windows.png)
+[![解像度、ビットレート、鮮明さ、音声の設定がある Windows サーバー](../../docs/imagenes/ja/servidor-windows.png)](../../docs/imagenes/ja/servidor-windows.png)
 
-Android では「<strong>PC の QR コードをスキャン</strong>」をタップして Wi-Fi でペアリングします。この画面からビューアーを開いたり、6DoF をテストしたりできます。画像は Android エミュレーター上の AuraVR 0.4.3 です。
+Android では「<strong>PC の QR コードをスキャン</strong>」をタップして Wi-Fi でペアリングします。この画面からビューアーを開いたり、6DoF をテストしたりできます。画像は Android エミュレーター上の AuraVR 0.4.8 です。
 
 <p align="center">
-  <a href="../../docs/imagenes/conexion-android.png"><img src="../../docs/imagenes/conexion-android.png" width="320" alt="Wi-Fi 接続、ビューアー、6DoF の操作ができる Android ホーム画面"></a>
+  <a href="../../docs/imagenes/ja/conexion-android.png"><img src="../../docs/imagenes/ja/conexion-android.png" width="320" alt="Wi-Fi 接続、ビューアー、6DoF の操作ができる Android ホーム画面"></a>
 </p>
 
 <a name="start"></a>

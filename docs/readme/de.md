@@ -38,12 +38,12 @@ Die Übersetzungen funktionieren offline und sind teilweise maschinell erstellt.
 
 Unter Windows stellst du vor dem Serverstart Auflösung, Bildrate und Schärfe ein. Im Screenshot ist die Übertragung inaktiv und die Netzwerkadresse ausgeblendet.
 
-[![Windows-Server mit Einstellungen für Auflösung, Bitrate, Schärfe und Ton](../../docs/imagenes/servidor-windows.png)](../../docs/imagenes/servidor-windows.png)
+[![Windows-Server mit Einstellungen für Auflösung, Bitrate, Schärfe und Ton](../../docs/imagenes/de/servidor-windows.png)](../../docs/imagenes/de/servidor-windows.png)
 
-Tippe unter Android zum Koppeln per WLAN auf **QR-Code des PCs scannen**. Hier kannst du auch den Viewer öffnen oder 6DoF testen. Der Screenshot zeigt AuraVR 0.4.3 in einem Android-Emulator.
+Tippe unter Android zum Koppeln per WLAN auf **QR-Code des PCs scannen**. Hier kannst du auch den Viewer öffnen oder 6DoF testen. Der Screenshot zeigt AuraVR 0.4.8 in einem Android-Emulator.
 
 <p align="center">
-  <a href="../../docs/imagenes/conexion-android.png"><img src="../../docs/imagenes/conexion-android.png" width="320" alt="Android-Startbildschirm mit WLAN-Kopplung, Viewer und 6DoF-Steuerung"></a>
+  <a href="../../docs/imagenes/de/conexion-android.png"><img src="../../docs/imagenes/de/conexion-android.png" width="320" alt="Android-Startbildschirm mit WLAN-Kopplung, Viewer und 6DoF-Steuerung"></a>
 </p>
 
 <a name="start"></a>

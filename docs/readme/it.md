@@ -38,12 +38,12 @@ Le traduzioni funzionano offline. Alcune sono automatiche. Se [segnali un testo 
 
 In Windows scegli risoluzione, FPS e nitidezza prima di avviare il server. Qui il pannello video è inattivo e l’indirizzo di rete è nascosto.
 
-[![Server Windows con impostazioni di risoluzione, bitrate, nitidezza e audio](../../docs/imagenes/servidor-windows.png)](../../docs/imagenes/servidor-windows.png)
+[![Server Windows con impostazioni di risoluzione, bitrate, nitidezza e audio](../../docs/imagenes/it/servidor-windows.png)](../../docs/imagenes/it/servidor-windows.png)
 
-In Android tocca **Scansiona QR del PC** per l’abbinamento Wi-Fi. Puoi anche aprire il visore o provare il tracciamento 6DoF. Schermata di AuraVR 0.4.3 su un emulatore Android.
+In Android tocca **Scansiona QR del PC** per l’abbinamento Wi-Fi. Puoi anche aprire il visore o provare il tracciamento 6DoF. Schermata di AuraVR 0.4.8 su un emulatore Android.
 
 <p align="center">
-  <a href="../../docs/imagenes/conexion-android.png"><img src="../../docs/imagenes/conexion-android.png" width="320" alt="Schermata iniziale Android con Wi-Fi, visore e comandi 6DoF"></a>
+  <a href="../../docs/imagenes/it/conexion-android.png"><img src="../../docs/imagenes/it/conexion-android.png" width="320" alt="Schermata iniziale Android con Wi-Fi, visore e comandi 6DoF"></a>
 </p>
 
 <a name="start"></a>

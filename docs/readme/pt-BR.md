@@ -38,12 +38,12 @@ As traduções funcionam offline. Parte delas é automática. Ao [relatar um tex
 
 No Windows, escolha a resolução, os FPS e a nitidez antes de iniciar o servidor. A captura mostra o painel de vídeo inativo, com o endereço de rede oculto.
 
-[![Servidor Windows com ajustes de resolução, taxa de bits, nitidez e áudio](../../docs/imagenes/servidor-windows.png)](../../docs/imagenes/servidor-windows.png)
+[![Servidor Windows com ajustes de resolução, taxa de bits, nitidez e áudio](../../docs/imagenes/pt-BR/servidor-windows.png)](../../docs/imagenes/pt-BR/servidor-windows.png)
 
-No Android, toque em **Ler QR code do PC** para parear via Wi-Fi. Nessa tela você também pode abrir o visor ou testar o rastreamento 6DoF. Captura do AuraVR 0.4.3 em um emulador Android.
+No Android, toque em **Ler QR code do PC** para parear via Wi-Fi. Nessa tela você também pode abrir o visor ou testar o rastreamento 6DoF. Captura do AuraVR 0.4.8 em um emulador Android.
 
 <p align="center">
-  <a href="../../docs/imagenes/conexion-android.png"><img src="../../docs/imagenes/conexion-android.png" width="320" alt="Tela inicial do Android com pareamento Wi-Fi, visor e controles 6DoF"></a>
+  <a href="../../docs/imagenes/pt-BR/conexion-android.png"><img src="../../docs/imagenes/pt-BR/conexion-android.png" width="320" alt="Tela inicial do Android com pareamento Wi-Fi, visor e controles 6DoF"></a>
 </p>
 
 <a name="start"></a>

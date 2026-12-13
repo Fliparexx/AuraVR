@@ -17,8 +17,8 @@
                 BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,0,0,14">
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -32,12 +32,17 @@
                                 <TextBlock x:Name="StatusBadgeText" Text="DETENIDO" FontSize="11" FontWeight="SemiBold" Foreground="#94A3B8"/>
                             </Border>
                         </StackPanel>
-                        <TextBlock Text="Alternativa a Trinus VR Cardboard — SteamVR Virtual Display &amp; Captura hasta 2K/4K"
-                                   FontSize="12" Foreground="{StaticResource TextMuted}"/>
+                        <ComboBox x:Name="CmbLanguage" Margin="0,4,0,0" Width="178" HorizontalAlignment="Left"
+                                  ToolTip="Idioma" SelectedValuePath="Key" SelectionChanged="LanguageChanged">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate><TextBlock Text="{Binding Value}"/></DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
                     </StackPanel>
                 </StackPanel>
 
-                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <Viewbox Grid.Column="1" HorizontalAlignment="Right" StretchDirection="DownOnly" Margin="12,0,0,0">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Button x:Name="BtnRecenter" Content="Recentrar (Ctrl+Alt+R)" Margin="0,0,8,0" Click="BtnRecenter_Click"/>
                     <ToggleButton x:Name="BtnMouseLook" Content="Mouse-Look (Ctrl+Alt+M)" Margin="0,0,12,0"
                                   Padding="12,7" Background="#1F2636" Foreground="#F1F5F9" BorderBrush="#2A3347" BorderThickness="1"
@@ -51,6 +56,7 @@
                     <Button x:Name="BtnPower" Content="▶  INICIAR SERVIDOR VR" Background="#10B981" BorderThickness="0"
                             Foreground="White" FontWeight="Bold" FontSize="13" Padding="18,9" Click="BtnPower_Click"/>
                 </StackPanel>
+                </Viewbox>
             </Grid>
         </Border>
 
@@ -63,7 +69,8 @@
             </Grid.ColumnDefinitions>
 
             <!-- LEFT SIDEBAR: QR + NETWORK + TELEMETRY -->
-            <StackPanel Grid.Column="0">
+            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
                 <Border Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}"
                         BorderThickness="1" CornerRadius="12" Padding="14" Margin="0,0,0,12">
                     <StackPanel>
@@ -149,6 +156,7 @@
                 </Border>
             </StackPanel>
 
+            </ScrollViewer>
             <!-- RIGHT TABBED WORKSPACE -->
             <TabControl Grid.Column="2" Background="{StaticResource BgCard}" BorderBrush="{StaticResource BorderSubtle}"
                         BorderThickness="1" Padding="10">
@@ -321,12 +329,12 @@
                                     <ColumnDefinition Width="65"/>
                                 </Grid.ColumnDefinitions>
                                 <Grid.RowDefinitions>
-                                    <RowDefinition Height="28"/>
-                                    <RowDefinition Height="28"/>
-                                    <RowDefinition Height="28"/>
-                                    <RowDefinition Height="28"/>
-                                    <RowDefinition Height="28"/>
-                                    <RowDefinition Height="28"/>
+                                    <RowDefinition MinHeight="28" Height="Auto"/>
+                                    <RowDefinition MinHeight="28" Height="Auto"/>
+                                    <RowDefinition MinHeight="28" Height="Auto"/>
+                                    <RowDefinition MinHeight="28" Height="Auto"/>
+                                    <RowDefinition MinHeight="28" Height="Auto"/>
+                                    <RowDefinition MinHeight="28" Height="Auto"/>
                                 </Grid.RowDefinitions>
 
                                 <TextBlock Grid.Row="0" Grid.Column="0" Text="Distorsión Barril (K1):" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}"/>
@@ -365,8 +373,8 @@
                                     <ColumnDefinition Width="65"/>
                                 </Grid.ColumnDefinitions>
                                 <Grid.RowDefinitions>
-                                    <RowDefinition Height="28"/>
-                                    <RowDefinition Height="28"/>
+                                    <RowDefinition MinHeight="28" Height="Auto"/>
+                                    <RowDefinition MinHeight="28" Height="Auto"/>
                                 </Grid.RowDefinitions>
 
                                 <TextBlock Grid.Row="0" Grid.Column="0" Text="Suavizado Giroscopio:" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}"/>
@@ -453,8 +461,8 @@
                                         <ColumnDefinition Width="65"/>
                                     </Grid.ColumnDefinitions>
                                     <Grid.RowDefinitions>
-                                        <RowDefinition Height="28"/>
-                                        <RowDefinition Height="28"/>
+                                        <RowDefinition MinHeight="28" Height="Auto"/>
+                                        <RowDefinition MinHeight="28" Height="Auto"/>
                                     </Grid.RowDefinitions>
 
                                     <TextBlock Grid.Row="0" Grid.Column="0" Text="FOV Virtual HMD (°):" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}"/>

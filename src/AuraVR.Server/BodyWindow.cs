@@ -10,7 +10,7 @@ namespace AuraVR.Server;
 
 internal sealed class BodyWindow : Window
 {
-    private const string Page = "https://auravr.local/body/index.html";
+    private readonly string Page = "https://auravr.local/body/index.html?lang=" + UiText.Language;
     private readonly WebStreamingServer _server;
     private readonly WebView2 _view = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(150) };
@@ -20,7 +20,7 @@ internal sealed class BodyWindow : Window
     public BodyWindow(WebStreamingServer server)
     {
         _server = server;
-        Title = "AuraVR · Seguimiento corporal por webcam";
+        Title = UiText.T("AuraVR · Seguimiento corporal por webcam");
         Width = 720;
         Height = 760;
         MinWidth = 500;
@@ -62,7 +62,7 @@ internal sealed class BodyWindow : Window
         }
         catch (Exception ex) when (!_closed)
         {
-            MessageBox.Show(this, "No se pudo abrir la webcam. Comprueba Microsoft Edge WebView2.\n" + ex.Message, Title);
+            MessageBox.Show(this, UiText.T("No se pudo abrir la webcam. Comprueba Microsoft Edge WebView2.\n") + ex.Message, Title);
             Close();
         }
         catch (Exception) when (_closed) { }

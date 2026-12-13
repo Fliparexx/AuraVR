@@ -140,7 +140,7 @@ public partial class WebStreamingServer
             }
         }
         catch (OperationCanceledException) { }
-        catch (WebSocketException error) { Log($"Conexión VIO cerrada ({error.WebSocketErrorCode})."); }
+        catch (WebSocketException error) { Log($"{UiText.T("Conexión VIO cerrada")} ({error.WebSocketErrorCode})."); }
         finally
         {
             lock (_trackingLock)

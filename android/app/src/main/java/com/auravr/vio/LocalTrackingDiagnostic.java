@@ -26,7 +26,7 @@ final class LocalTrackingDiagnostic {
     private final long[] causes = new long[REASONS.length];
     private final double[] pose = new double[7];
     private final double[] origin = new double[3];
-    private String mode = "Preparando la cámara y los sensores", firstLoss, finishMessage;
+    private String mode = I18n.t("Preparando la cámara y los sensores"), firstLoss, finishMessage;
     private long cameraCount, gyroCount, accelCount, pairedImus, processed, replaced, stale, future, valid, losses, lateForPc;
     private long lastCamera, lastGyro, lastAccel, lastValid, lastProcessed, lastSample, end;
     private int lastReject, reason = -1, tracks, streak;
@@ -40,7 +40,7 @@ final class LocalTrackingDiagnostic {
     }
 
     synchronized void mode(int width, int height, int fps, double shift) {
-        mode = format("%d × %d · %d FPS solicitados · desfase cámara/IMU %.2f ms", width, height, fps, shift * 1000);
+        mode = format(I18n.t("%d × %d · %d FPS solicitados · desfase cámara/IMU %.2f ms"), width, height, fps, shift * 1000);
     }
 
     synchronized void sensor(boolean gyro, long time) {
@@ -93,10 +93,10 @@ final class LocalTrackingDiagnostic {
 
     private void transition(int next, long now) {
         if (reason == next) return;
-        String line = stamp(now) + " " + REASONS[next];
+        String line = stamp(now) + " " + I18n.t(REASONS[next]);
         if (reason == OK && next != OK) {
             losses++;
-            line += " · última pose " + stamp(lastValid) + " " + poseText();
+            line += I18n.t(" · última pose ") + stamp(lastValid) + " " + poseText();
             if (firstLoss == null) firstLoss = line;
         } else if (next == OK) line += " · " + poseText();
         append(transitions, line, 300);
@@ -111,7 +111,7 @@ final class LocalTrackingDiagnostic {
         if (!canZero()) return false;
         System.arraycopy(pose, 0, origin, 0, 3);
         zeroed = true;
-        append(transitions, stamp(lastValid) + " Referencia puesta a cero · " + poseText(), 300);
+        append(transitions, stamp(lastValid) + I18n.t(" Referencia puesta a cero · ") + poseText(), 300);
         return true;
     }
 
@@ -122,34 +122,34 @@ final class LocalTrackingDiagnostic {
     }
 
     synchronized String summary() {
-        String phase = reason < 0 ? "Esperando datos" : REASONS[reason];
-        String displacement = "Sin posición actual";
+        String phase = reason < 0 ? I18n.t("Esperando datos") : I18n.t(REASONS[reason]);
+        String displacement = I18n.t("Sin posición actual");
         if (canZero()) {
             if (zeroed) {
                 double x = (pose[0] - origin[0]) * 100, y = (pose[1] - origin[1]) * 100, z = (pose[2] - origin[2]) * 100;
-                displacement = format("Desde el cero: %.1f cm · X %.1f · Y %.1f · Z %.1f", Math.sqrt(x*x + y*y + z*z), x, y, z);
-            } else displacement = "Pulsa Poner a cero para medir el recorrido.";
+                displacement = format(I18n.t("Desde el cero: %.1f cm · X %.1f · Y %.1f · Z %.1f"), Math.sqrt(x*x + y*y + z*z), x, y, z);
+            } else displacement = I18n.t("Pulsa Poner a cero para medir el recorrido.");
         }
         return (finishMessage == null ? phase : finishMessage) + "\n" + displacement +
-            format("\nCámara %d · giroscopio %d · acelerómetro %d · %d puntos · pérdidas %d",
+            format(I18n.t("\nCámara %d · giroscopio %d · acelerómetro %d · %d puntos · pérdidas %d"),
                 cameraCount, gyroCount, accelCount, tracks, losses);
     }
 
     synchronized String report() {
         long now = end != 0 ? end : clock.getAsLong();
-        StringBuilder out = new StringBuilder("AuraVR · prueba local de cámara e IMU\n");
-        out.append(mode).append("\n").append(summary()).append("\nDuración ").append(stamp(now))
-            .append(format("\nIMU interpoladas %d · imágenes sustituidas en cola %d · descartes en Camera2 por edad %d / futuro %d",
+        StringBuilder out = new StringBuilder(I18n.t("AuraVR · prueba local de cámara e IMU\n"));
+        out.append(mode).append("\n").append(summary()).append(I18n.t("\nDuración ")).append(stamp(now))
+            .append(format(I18n.t("\nIMU interpoladas %d · imágenes sustituidas en cola %d · descartes en Camera2 por edad %d / futuro %d"),
                 pairedImus, replaced, stale, future))
-            .append(format("\nImágenes procesadas %d · poses válidas %d · última edad %.1f ms · último desfase estado/imagen %.4f ms · racha %d",
+            .append(format(I18n.t("\nImágenes procesadas %d · poses válidas %d · última edad %.1f ms · último desfase estado/imagen %.4f ms · racha %d"),
                 processed, valid, ageMs, deltaMs, streak))
-            .append("\nPoses válidas locales por encima del límite de edad de Windows (250 ms): ").append(lateForPc)
-            .append("\nPrimera pérdida tras obtener posición: ").append(firstLoss == null ? "ninguna registrada" : firstLoss);
+            .append(I18n.t("\nPoses válidas locales por encima del límite de edad de Windows (250 ms): ")).append(lateForPc)
+            .append(I18n.t("\nPrimera pérdida tras obtener posición: ")).append(firstLoss == null ? I18n.t("ninguna registrada") : firstLoss);
         for (int i = 0; i < causes.length; i++) if (causes[i] != 0)
-            out.append("\n").append(REASONS[i]).append(" · ").append(causes[i]);
-        out.append("\nCambios de estado (últimos 300, t desde el inicio)\n");
+            out.append("\n").append(I18n.t(REASONS[i])).append(" · ").append(causes[i]);
+        out.append(I18n.t("\nCambios de estado (últimos 300, t desde el inicio)\n"));
         for (String event : transitions) out.append(event).append('\n');
-        out.append("Poses válidas de cámara, máximo 4 Hz (últimas 720): t, xyz en metros, cuaternión xyzw\n");
+        out.append(I18n.t("Poses válidas de cámara, máximo 4 Hz (últimas 720): t, xyz en metros, cuaternión xyzw\n"));
         for (String sample : samples) out.append(sample).append('\n');
         return out.toString();
     }

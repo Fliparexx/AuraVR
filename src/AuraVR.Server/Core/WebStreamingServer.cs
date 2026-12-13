@@ -15,6 +15,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging;
@@ -202,7 +203,7 @@ public partial class WebStreamingServer : IDisposable
         {
             _headTracker.Recenter();
             StopLimbs();
-            _body?.Recenter(resetBodyAxes ? null : _lastBrowserGyro?.Rotation);
+            _body?.RecenterFromViewer(resetBodyAxes ? null : _lastBrowserGyro?.Rotation, TrackingNowMs);
             _spatialHead.Reset();
             _vioTimeline.Clear();
             _pendingVioFrame = null;
@@ -211,7 +212,7 @@ public partial class WebStreamingServer : IDisposable
             _cameraHands.Reset(keepConnection: CameraControllersAllowed);
             _mouseLook.Reset();
         }
-        Log("Vista recentrada.");
+        Log(UiText.T("Vista recentrada."));
     }
 
     public TelemetrySnapshot GetTelemetry()
@@ -246,26 +247,32 @@ public partial class WebStreamingServer : IDisposable
         };
     }
 
-    public async Task StartAsync()
+    public Task StartAsync() => StartAsync((host, useTls) => host.ConfigureKestrel(k =>
+    {
+        k.Listen(IPAddress.Any, _config.HttpPort);
+        k.Listen(IPAddress.Any, _config.HttpsPort, useTls);
+    }));
+
+    // Different transports can share the same TLS setup and application routes.
+    internal async Task StartAsync(Action<IWebHostBuilder, Action<ListenOptions>> bind,
+        string? certificateDirectory = null)
     {
         if (_running) return;
         NativeBridge.EnsureLoaded();
         _cts = new CancellationTokenSource();
         var ips = NetworkHelper.GetLocalNetworkOptions().Select(x => x.Ip).ToList();
-        var cert = NetworkHelper.GetOrCreateTlsCertificate(ips);
+        var cert = certificateDirectory == null
+            ? NetworkHelper.GetOrCreateTlsCertificate(ips)
+            : NetworkHelper.GetOrCreateTlsCertificate(ips, certificateDirectory);
+        // Kestrel, the QR pin and the public download must refer to the same server
+        // instance even when another instance refreshes the certificate on disk.
+        var publicCertificate = cert.RawData;
         _vioPairing = new VioPairing(Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)),
-            cert.GetCertHashString(HashAlgorithmName.SHA256).ToLowerInvariant());
+            Convert.ToHexStringLower(SHA256.HashData(publicCertificate)));
 
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
-        builder.WebHost.ConfigureKestrel(k =>
-        {
-            k.Listen(IPAddress.Any, _config.HttpPort);
-            k.Listen(IPAddress.Any, _config.HttpsPort, listen =>
-            {
-                listen.UseHttps(cert);
-            });
-        });
+        bind(builder.WebHost, listen => listen.UseHttps(cert));
 
         _app = builder.Build();
         _app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(5) });
@@ -279,17 +286,10 @@ public partial class WebStreamingServer : IDisposable
         fileTypes.Mappings[".wasm"] = "application/wasm";
         _app.UseStaticFiles(new StaticFileOptions { FileProvider = fileProvider, ContentTypeProvider = fileTypes });
 
-        _app.MapGet("/cert/auravr.cer", async ctx =>
+        _app.MapGet("/cert/auravr.cer", (HttpContext ctx) =>
         {
-            var cerPath = NetworkHelper.GetCertCerPath();
-            if (!File.Exists(cerPath))
-            {
-                ctx.Response.StatusCode = 404;
-                return;
-            }
-            ctx.Response.ContentType = "application/x-x509-ca-cert";
-            ctx.Response.Headers.ContentDisposition = "attachment; filename=auravr.cer";
-            await ctx.Response.SendFileAsync(cerPath);
+            ctx.Response.Headers.CacheControl = "no-store";
+            return Results.File(publicCertificate, "application/x-x509-ca-cert", "auravr.cer");
         });
 
         _app.MapGet("/api/info", (HttpContext context) =>
@@ -326,7 +326,7 @@ public partial class WebStreamingServer : IDisposable
             throw;
         }
 
-        Log($"Servidor iniciado: HTTPS :{ _config.HttpsPort } | HTTP :{ _config.HttpPort } | {_config.TargetWidth}×{_config.TargetHeight} @ {_config.TargetFps} FPS");
+        Log($"{UiText.T("Servidor iniciado")}: HTTPS :{ _config.HttpsPort } | HTTP :{ _config.HttpPort } | {_config.TargetWidth}×{_config.TargetHeight} @ {_config.TargetFps} FPS");
     }
 
     public async Task StopAsync()
@@ -379,7 +379,7 @@ public partial class WebStreamingServer : IDisposable
         _lastDriverActive = false;
         _lastDriverFrame = 0;
         _activeWidth = _activeHeight = 0;
-        Log("Servidor VR detenido.");
+        Log(UiText.T("Servidor VR detenido."));
     }
 
     private void ApplyNativeConfig()
@@ -421,14 +421,14 @@ public partial class WebStreamingServer : IDisposable
         {
             initialized = NativeBridge.AuraVR_Init() != 0;
             if (!initialized)
-                throw new InvalidOperationException("No se pudo inicializar DirectX 11 / Media Foundation.");
+                throw new InvalidOperationException(UiText.T("No se pudo inicializar DirectX 11 / Media Foundation."));
             ApplyNativeConfig();
             ready.SetResult();
             CaptureAndBroadcastLoop();
         }
         catch (Exception ex)
         {
-            if (!ready.TrySetException(ex)) Log($"Error de captura: {ex.Message}");
+            if (!ready.TrySetException(ex)) Log($"{UiText.T("Error de captura")}: {ex.Message}");
         }
         finally
         {
@@ -563,7 +563,7 @@ public partial class WebStreamingServer : IDisposable
 
         var session = new ClientSession(ws, ip, IsLoopback(context.Connection.RemoteIpAddress), context.Request.IsHttps);
         _clients[session.Id] = session;
-        Log($"Cliente VR conectado desde {ip}");
+        Log($"{UiText.T("Cliente VR conectado desde")} {ip}");
 
         // Force an immediate IDR keyframe & push current lens config
         using var loopCts = CancellationTokenSource.CreateLinkedTokenSource(_cts?.Token ?? CancellationToken.None, context.RequestAborted);
@@ -597,6 +597,7 @@ public partial class WebStreamingServer : IDisposable
                     StopLimbs();
                     _trackingClient = null;
                     _headTracker.Reset();
+                    _body?.ResetAxes();
                     _lastBrowserGyro = null;
                     _spatialHead.ClearGyro();
                     if (!_vioClient.HasValue)
@@ -607,7 +608,7 @@ public partial class WebStreamingServer : IDisposable
                     _mouseLook.Reset();
                 }
             }
-            Log($"Cliente VR desconectado ({ip})");
+            Log($"{UiText.T("Cliente VR desconectado")} ({ip})");
         }
     }
 
@@ -739,7 +740,7 @@ public partial class WebStreamingServer : IDisposable
                 }
             }
             catch (OperationCanceledException) { break; }
-            catch (Exception ex) { Log($"Error de recepción ({session.RemoteIp}): {ex.Message}"); break; }
+            catch (Exception ex) { Log($"{UiText.T("Error de recepción")} ({session.RemoteIp}): {ex.Message}"); break; }
         }
     }
 
@@ -810,7 +811,7 @@ public partial class WebStreamingServer : IDisposable
                         {
                             session.SupportsWebCodecs = supported;
                             if (!supported && _config.UseH264)
-                                Log($"H.264 no está disponible en {session.RemoteIp}; usando JPEG durante esta conexión.");
+                                Log($"{UiText.T("H.264 no disponible, se usará JPEG.")} ({session.RemoteIp})");
                             _configDirty = true;
                         }
                     }

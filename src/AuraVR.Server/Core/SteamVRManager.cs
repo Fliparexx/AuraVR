@@ -124,13 +124,13 @@ public static class SteamVRManager
         };
         psi.ArgumentList.Add(operation);
         psi.ArgumentList.Add(driverPath);
-        using var process = Process.Start(psi) ?? throw new IOException("No se pudo abrir vrpathreg.exe.");
+        using var process = Process.Start(psi) ?? throw new IOException(UiText.T("No se pudo abrir vrpathreg.exe."));
         var stderr = process.StandardError.ReadToEndAsync();
         var stdout = process.StandardOutput.ReadToEndAsync();
         if (!process.WaitForExit(5000))
         {
             process.Kill();
-            throw new IOException("SteamVR tardó demasiado en actualizar el registro del controlador.");
+            throw new IOException(UiText.T("SteamVR tardó demasiado en actualizar el registro del controlador."));
         }
         if (process.ExitCode != 0)
             throw new IOException($"vrpathreg ({process.ExitCode}) {stderr.GetAwaiter().GetResult()} {stdout.GetAwaiter().GetResult()}".Trim());
@@ -210,15 +210,15 @@ public static class SteamVRManager
 
     public static (bool ok, string message) InstallAndActivateDriver(AppConfig cfg)
     {
-        if (IsRunning()) return (false, "Cierra SteamVR antes de activar el controlador AuraVR.");
+        if (IsRunning()) return (false, UiText.T("Cierra SteamVR antes de activar el controlador AuraVR."));
         var svPath = FindSteamVRPath();
-        if (svPath == null) return (false, "No se encontró SteamVR en el equipo.");
+        if (svPath == null) return (false, UiText.T("No se encontró SteamVR en el equipo."));
         var drvPath = FindDriverPackagePath();
-        if (drvPath == null) return (false, "No se encontró driver_auravr.dll en driver_package\\auravr.");
+        if (drvPath == null) return (false, UiText.T("No se encontró driver_auravr.dll en driver_package\\auravr."));
 
         var settingsFile = GetSteamVRSettingsFile(svPath);
         if (settingsFile == null || !Directory.Exists(Path.GetDirectoryName(settingsFile)))
-            return (false, "Abre y cierra SteamVR una vez para que cree su configuración.");
+            return (false, UiText.T("Abre y cierra SteamVR una vez para que cree su configuración."));
         bool registered = GetStatus().DriverRegistered;
         try
         {
@@ -253,14 +253,14 @@ public static class SteamVRManager
                 if (!registered) ChangeDriverRegistration(svPath, "removedriver", drvPath);
                 throw;
             }
-            return (true, $"AuraVR activado ({cfg.TargetWidth}×{cfg.TargetHeight} a {cfg.TargetFps} Hz).");
+            return (true, $"{UiText.T("AuraVR activado")} ({cfg.TargetWidth}×{cfg.TargetHeight} a {cfg.TargetFps} Hz).");
         }
-        catch (Exception ex) { return (false, $"No se pudo activar AuraVR. {ex.Message}"); }
+        catch (Exception ex) { return (false, $"{UiText.T("No se pudo activar AuraVR.")} {ex.Message}"); }
     }
 
     public static (bool ok, string message) RestorePreviousDriver()
     {
-        if (IsRunning()) return (false, "Cierra SteamVR antes de restaurar el controlador anterior.");
+        if (IsRunning()) return (false, UiText.T("Cierra SteamVR antes de restaurar el controlador anterior."));
         var svPath = FindSteamVRPath();
         var drvPath = FindDriverPackagePath();
         try
@@ -284,15 +284,15 @@ public static class SteamVRManager
                 if (svPath != null && drvPath != null && GetStatus().DriverRegistered)
                     ChangeDriverRegistration(svPath, "removedriver", drvPath);
                 File.Delete(settingsFile + ".auravr.bak");
-                return (true, "Configuración anterior de SteamVR restaurada.");
+                return (true, UiText.T("Configuración anterior de SteamVR restaurada."));
             }
             if (GetStatus().DriverForced)
-                return (false, "Falta el respaldo del controlador anterior de SteamVR.");
+                return (false, UiText.T("Falta el respaldo del controlador anterior de SteamVR."));
             if (svPath != null && drvPath != null && GetStatus().DriverRegistered)
                 ChangeDriverRegistration(svPath, "removedriver", drvPath);
-            return (true, "AuraVR está desregistrado.");
+            return (true, UiText.T("AuraVR está desregistrado."));
         }
-        catch (Exception ex) { return (false, $"No se pudo restaurar SteamVR. {ex.Message}"); }
+        catch (Exception ex) { return (false, $"{UiText.T("No se pudo restaurar SteamVR.")} {ex.Message}"); }
     }
 
     public static bool LaunchSteamVR()

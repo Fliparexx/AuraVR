@@ -1,4 +1,5 @@
 'use strict';
+const handText = text => globalThis.auravrTranslate?.(text) ?? text;
 
 class AuraHandCamera {
   constructor(onHands, onStatus, onLens = () => {}, onFrame = () => {}) {
@@ -41,7 +42,7 @@ class AuraHandCamera {
     if (this.session !== session || session.recovering) return false;
     let track = session.stream.getVideoTracks()[0];
     const defaultId = track.getSettings().deviceId;
-    let message = 'Cámara trasera predeterminada.';
+    let message = handText('Cámara trasera predeterminada.');
     let wide = false;
     if (mode !== 'standard') {
       const manual = mode.startsWith('device:');
@@ -58,12 +59,12 @@ class AuraHandCamera {
       }
       if (target && track.getSettings().deviceId === target.deviceId) {
         wide = !manual || wideLabel.test(track.label) || target.deviceId !== defaultId;
-        message = (manual ? 'Lente seleccionada: ' : 'Ultra gran angular: ') + (target.label || 'cámara trasera');
+        message = (manual ? handText('Lente seleccionada: ') : handText('Ultra gran angular: ')) + (target.label || handText('cámara trasera'));
       } else if (!manual && wideLabel.test(track.label)) {
         wide = true;
-        message = 'Ultra gran angular: ' + track.label;
+        message = handText('Ultra gran angular: ') + track.label;
       } else {
-        message = 'Trasera normal activa. Puedes elegir otra lente en la lista si el móvil la expone.';
+        message = handText('Trasera normal activa. Puedes elegir otra lente en la lista si el móvil la expone.');
         const minZoom = track.getCapabilities?.().zoom?.min;
         if (!manual && minZoom > 0 && minZoom < 1) {
           try {
@@ -71,7 +72,7 @@ class AuraHandCamera {
             const actualZoom = track.getSettings().zoom;
             if (actualZoom > 0 && actualZoom < 1) {
               wide = true;
-              message = 'Cámara trasera a ' + actualZoom + '×.';
+              message = handText('Cámara trasera a ') + actualZoom + '×.';
             }
           } catch { /* Keep the working rear lens when optical zoom is unavailable. */ }
         }
@@ -87,7 +88,7 @@ class AuraHandCamera {
     if (this.active) return;
     if (typeof Worker === 'undefined' || typeof createImageBitmap === 'undefined' ||
         (!this.useNative && (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia))) {
-      this.onStatus('idle', 'Abre el visor desde un enlace HTTPS de confianza o por USB ADB en un navegador compatible.');
+      this.onStatus('idle', handText('Abre el visor desde un enlace HTTPS de confianza o por USB ADB en un navegador compatible.'));
       return;
     }
     if (this.useNative) {
@@ -101,7 +102,7 @@ class AuraHandCamera {
     const session = { native: true, worker: null, ready: false, reading: false, pending: null, failures,
       frameErrors: 0, lastSubmittedAt: -Infinity, deadline: null, timer: null, videoCallback: null };
     this.session = session;
-    this.onStatus('loading', 'Preparando los mandos con la cámara de AuraVR para Android…');
+    this.onStatus('loading', handText('Preparando los mandos con la cámara de AuraVR para Android…'));
     try {
       this.startWorker(session);
     } catch (error) {
@@ -161,7 +162,7 @@ class AuraHandCamera {
         session.armFailed = true;
         session.armResult = null;
         session.armWorker?.terminate();
-        this.onArmStatus?.("Modelo de brazos no disponible.");
+        this.onArmStatus?.(handText("Modelo de brazos no disponible."));
       };
       try {
         const worker = new Worker("/arm-worker.js");
@@ -174,7 +175,7 @@ class AuraHandCamera {
           if (data.type === "unavailable") { unavailable(); return; }
           if (data.type === "arms") {
             session.armResult = data;
-            this.onArmStatus?.(data.hints.length ? "Muñecas localizadas por el brazo: " + data.hints.length : "Buscando codos y muñecas…");
+            this.onArmStatus?.(data.hints.length ? handText("Muñecas localizadas por el brazo: ") + data.hints.length : handText("Buscando codos y muñecas…"));
           }
         };
         worker.postMessage({type:"start"});
@@ -212,8 +213,8 @@ class AuraHandCamera {
         clearTimeout(session.deadline);
         session.ready = true;
         session.lastMediaAt = performance.now();
-        this.onStatus('active', session.native ? 'Esperando imágenes de la cámara de AuraVR para Android…' :
-          'Coloca las manos delante de la cámara.');
+        this.onStatus('active', session.native ? handText('Esperando imágenes de la cámara de AuraVR para Android…') :
+          handText('Coloca las manos delante de la cámara.'));
         if (session.native) void this.processNativeFrame(session);
         else void this.capture(session);
       } else if (data.type === 'hands') {
@@ -269,7 +270,7 @@ class AuraHandCamera {
       maxEdge: 960, processingMs: 0, lastVisibleAt: -Infinity, slowFrames: 0, fastFrames: 0,
       visibleCount: 0, lastDetailAt: -Infinity, keepDetailUntil: -Infinity };
     this.session = session;
-    this.onStatus('loading', failures ? 'Recuperando la cámara trasera…' : 'Permite el acceso a la cámara trasera.');
+    this.onStatus('loading', failures ? handText('Recuperando la cámara trasera…') : handText('Permite el acceso a la cámara trasera.'));
     try {
       if (failures) this.arm(session, 12000);
       if (!await this.openLens(session) || this.session !== session) return;
@@ -284,15 +285,15 @@ class AuraHandCamera {
       this.arm(session, 6000);
       await camera.play();
       if (this.session !== session || session.recovering) return;
-      this.onStatus('loading', 'Cargando el seguimiento de manos…');
+      this.onStatus('loading', handText('Cargando el seguimiento de manos…'));
       this.startWorker(session);
     } catch (error) {
       if (this.session !== session || session.recovering) return;
       console.warn('AuraVR cámara:', error);
       if (error.name === 'NotAllowedError' || error.name === 'SecurityError')
-        this.stop('Permite el uso de la cámara en los ajustes del navegador.');
+        this.stop(handText('Permite el uso de la cámara en los ajustes del navegador.'));
       else if (!failures && (error.name === 'NotFoundError' || error.name === 'OverconstrainedError'))
-        this.stop('No se encontró una cámara trasera compatible.');
+        this.stop(handText('No se encontró una cámara trasera compatible.'));
       else this.recover(session);
     }
   }
@@ -308,7 +309,7 @@ class AuraHandCamera {
     session.recovering = true;
     this.release(session);
     if (this.handsEnabled) this.onHands(null, 0, false, null, session.native ? performance.now() : undefined);
-    this.onStatus('loading', 'Recuperando el seguimiento de manos…');
+    this.onStatus('loading', handText('Recuperando el seguimiento de manos…'));
     session.timer = setTimeout(() => {
       if (this.session !== session) return;
       if (session.native) this.openNativeSession(session.failures + 1);
@@ -403,7 +404,7 @@ class AuraHandCamera {
     if (session.camera) session.camera.srcObject = null;
   }
 
-  stop(message = 'Cámara apagada.') {
+  stop(message = handText('Cámara apagada.')) {
     const session = this.session;
     this.session = null;
     if (session) {

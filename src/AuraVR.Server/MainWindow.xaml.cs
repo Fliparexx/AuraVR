@@ -15,6 +15,7 @@ namespace AuraVR.Server;
 public partial class MainWindow : Window
 {
     private readonly AppConfig _config;
+    private readonly List<Action> _localize = new();
     private readonly WebStreamingServer _server;
     private readonly DispatcherTimer _telemetryTimer;
     private bool _loadingUi = true;
@@ -41,6 +42,11 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         _config = AppConfig.Load();
+        UiText.Select(_config.Language);
+        BindLabels(this);
+        CmbLanguage.ItemsSource = UiText.Languages;
+        CmbLanguage.SelectedValue = UiText.Language;
+        foreach (var update in _localize) update();
         _server = new WebStreamingServer(_config);
         _server.OnLog += msg => Dispatcher.BeginInvoke(() => AppendLog(msg));
 
@@ -55,7 +61,7 @@ public partial class MainWindow : Window
         _telemetryTimer.Start();
 
         _loadingUi = false;
-        AppendLog("Inicia el servidor y escanea el código QR con tu teléfono.");
+        AppendLog(UiText.T("Inicia el servidor y escanea el código QR con tu teléfono."));
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -64,7 +70,8 @@ public partial class MainWindow : Window
         var hwnd = new WindowInteropHelper(this).Handle;
         var source = HwndSource.FromHwnd(hwnd);
         source?.AddHook(WndProc);
-        RegisterHotKey(hwnd, HOTKEY_RECENTER, MOD_CONTROL | MOD_ALT, 0x52 /* R */);
+        const uint MOD_NOREPEAT = 0x4000;
+        RegisterHotKey(hwnd, HOTKEY_RECENTER, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x52 /* R */);
         RegisterHotKey(hwnd, HOTKEY_MOUSELOOK, MOD_CONTROL | MOD_ALT, 0x4D /* M */);
     }
 
@@ -94,11 +101,66 @@ public partial class MainWindow : Window
                 _config.MouseLookEnabled = !_config.MouseLookEnabled;
                 BtnMouseLook.IsChecked = _config.MouseLookEnabled;
                 _config.Save();
-                AppendLog(_config.MouseLookEnabled ? "Mouse-Look ACTIVADO" : "Mouse-Look PAUSADO");
+                AppendLog(_config.MouseLookEnabled ? UiText.T("Mouse-Look ACTIVADO") : UiText.T("Mouse-Look PAUSADO"));
                 handled = true;
             }
         }
         return IntPtr.Zero;
+    }
+
+    // Capture the original XAML once, before live values and device names populate the controls.
+    private void BindLabels(DependencyObject element)
+    {
+        if (element is Window window && window.Title is string title)
+            _localize.Add(() => window.Title = UiText.T(title));
+        if (element is TextBlock block && block.Text is string text && UiText.Has(text))
+        {
+            block.TextWrapping = TextWrapping.Wrap;
+            _localize.Add(() => block.Text = UiText.T(text));
+        }
+        if (element is ContentControl control && control.Content is string caption && UiText.Has(caption))
+            _localize.Add(() => control.Content = UiText.T(caption));
+        if (element is HeaderedContentControl tab && tab.Header is string header)
+            _localize.Add(() => tab.Header = UiText.T(header));
+        if (element is FrameworkElement view && view.ToolTip is string tip)
+            _localize.Add(() => view.ToolTip = UiText.T(tip));
+        foreach (var child in LogicalTreeHelper.GetChildren(element).OfType<DependencyObject>())
+            BindLabels(child);
+    }
+
+    private void LanguageChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingUi || CmbLanguage.SelectedValue is not string code) return;
+        _loadingUi = true;
+        try
+        {
+            UiText.Select(code);
+            _config.Language = UiText.Language;
+            _config.Save();
+            foreach (var update in _localize) update();
+            if (_isRunning)
+            {
+                BtnPower.Content = UiText.T("■ DETENER SERVIDOR");
+                StatusBadgeText.Text = UiText.T("EN VIVO");
+            }
+            CmbResolution.Items.Refresh();
+            CmbLensProfile.Items.Refresh();
+            LblTargetPicker.Text = UiText.T(_config.SourceMode switch
+            {
+                CaptureSourceMode.Window => "Ventana de Juego:",
+                CaptureSourceMode.Desktop => "Monitor / Pantalla:",
+                _ => "Origen SteamVR:"
+            });
+            if (_config.SourceMode == CaptureSourceMode.SteamVR)
+            {
+                CmbTargetPicker.ItemsSource = new[] { UiText.T("Driver Virtual Display AuraVR (Auto)") };
+                CmbTargetPicker.SelectedIndex = 0;
+            }
+            UpdateQrForSelectedIp();
+            RefreshSteamVrStatus();
+            TelemetryTimer_Tick(null, EventArgs.Empty);
+        }
+        finally { _loadingUi = false; }
     }
 
     private void PopulateStaticLists()
@@ -200,9 +262,9 @@ public partial class MainWindow : Window
         QrFrame.Visibility = ready ? Visibility.Visible : Visibility.Collapsed;
         ImgQr.Source = ready ? NetworkHelper.GenerateQrCode(_phoneUrl) : null;
         BtnCopyUrl.IsEnabled = ready;
-        TxtQrHint.Text = !ready ? (_isRunning ? "Elige la dirección Wi-Fi o LAN de la PC." : "Inicia el servidor para mostrar el QR de la app.")
-            : _usbQrSelected ? "Conecta el cable con el túnel ADB activo."
-            : forApp ? "En AuraVR Android, pulsa «Escanear QR de la PC»." : "Escanea el QR para abrir el visor web.";
+        TxtQrHint.Text = !ready ? (_isRunning ? UiText.T("Elige la dirección Wi-Fi o LAN de la PC.") : UiText.T("Inicia el servidor para mostrar el QR de la app."))
+            : _usbQrSelected ? UiText.T("Conecta el cable con el túnel ADB activo.")
+            : forApp ? UiText.T("En AuraVR Android, pulsa «Escanear QR de la PC».") : UiText.T("Escanea el QR para abrir el visor web.");
     }
 
     private void CmbQrMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -219,7 +281,7 @@ public partial class MainWindow : Window
         {
             if (CmbSourceMode.SelectedIndex == (int)CaptureSourceMode.Window)
             {
-                LblTargetPicker.Text = "Ventana de Juego:";
+                LblTargetPicker.Text = UiText.T("Ventana de Juego:");
                 _windows = NativeBridge.GetOpenWindows();
                 CmbTargetPicker.ItemsSource = _windows;
                 if (_windows.Count > 0) CmbTargetPicker.SelectedIndex = 0;
@@ -227,7 +289,7 @@ public partial class MainWindow : Window
             }
             else if (CmbSourceMode.SelectedIndex == (int)CaptureSourceMode.Desktop)
             {
-                LblTargetPicker.Text = "Monitor / Pantalla:";
+                LblTargetPicker.Text = UiText.T("Monitor / Pantalla:");
                 _monitors = NativeBridge.GetMonitors();
                 CmbTargetPicker.ItemsSource = _monitors.Select(m => m.DisplayName).ToList();
                 if (_monitors.Count > 0)
@@ -236,8 +298,8 @@ public partial class MainWindow : Window
             }
             else
             {
-                LblTargetPicker.Text = "Origen SteamVR:";
-                CmbTargetPicker.ItemsSource = new[] { "Driver Virtual Display AuraVR (Auto)" };
+                LblTargetPicker.Text = UiText.T("Origen SteamVR:");
+                CmbTargetPicker.ItemsSource = new[] { UiText.T("Driver Virtual Display AuraVR (Auto)") };
                 CmbTargetPicker.SelectedIndex = 0;
                 CmbTargetPicker.IsEnabled = false;
             }
@@ -253,12 +315,12 @@ public partial class MainWindow : Window
         var st = SteamVRManager.GetStatus();
         if (!st.SteamVRFound)
         {
-            LblSteamVrStatus.Text = "SteamVR no encontrado. Aún puedes usar el modo Monitor o Ventana de Juego a 2K.";
+            LblSteamVrStatus.Text = UiText.T("SteamVR no encontrado. Aún puedes usar el modo Monitor o Ventana de Juego a 2K.");
             return;
         }
-        var reg = st.DriverRegistered ? "Registrado" : "No registrado";
-        var forced = st.DriverForced ? "Activo (auravr)" : $"Otro ({(string.IsNullOrEmpty(st.CurrentForcedDriver) ? "Auto" : st.CurrentForcedDriver)})";
-        LblSteamVrStatus.Text = $"SteamVR: {st.SteamVRPath}\nEstado Driver: {reg} · ForcedDriver: {forced}";
+        var reg = st.DriverRegistered ? UiText.T("Registrado") : UiText.T("No registrado");
+        var forced = st.DriverForced ? UiText.T("Activo (auravr)") : $"{UiText.T("Otro")} ({(string.IsNullOrEmpty(st.CurrentForcedDriver) ? "Auto" : st.CurrentForcedDriver)})";
+        LblSteamVrStatus.Text = $"SteamVR: {st.SteamVRPath}\n{UiText.T("Estado Driver")}: {reg} · ForcedDriver: {forced}";
     }
 
     private async void BtnPower_Click(object sender, RoutedEventArgs e)
@@ -276,10 +338,10 @@ public partial class MainWindow : Window
                 await _server.StopAsync();
                 _isRunning = false;
                 UpdateQrForSelectedIp();
-                BtnPower.Content = "▶  INICIAR SERVIDOR VR";
+                BtnPower.Content = UiText.T("▶  INICIAR SERVIDOR VR");
                 BtnPower.Background = new SolidColorBrush(Color.FromRgb(16, 185, 129));
                 StatusBadge.Background = new SolidColorBrush(Color.FromRgb(31, 41, 55));
-                StatusBadgeText.Text = "DETENIDO";
+                StatusBadgeText.Text = UiText.T("DETENIDO");
                 StatusBadgeText.Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184));
             }
         }
@@ -301,10 +363,10 @@ public partial class MainWindow : Window
         await _server.StartAsync();
         _isRunning = true;
         UpdateQrForSelectedIp();
-        BtnPower.Content = "■  DETENER SERVIDOR";
+        BtnPower.Content = UiText.T("■  DETENER SERVIDOR");
         BtnPower.Background = new SolidColorBrush(Color.FromRgb(239, 68, 68));
         StatusBadge.Background = new SolidColorBrush(Color.FromRgb(6, 78, 59));
-        StatusBadgeText.Text = "EN VIVO";
+        StatusBadgeText.Text = UiText.T("EN VIVO");
         StatusBadgeText.Foreground = new SolidColorBrush(Color.FromRgb(110, 231, 183));
     }
 
@@ -337,19 +399,19 @@ public partial class MainWindow : Window
         var t = _server.GetTelemetry();
         LblFpsEncode.Text = $"{t.ActualFps:0.0} fps · {t.EncodeMs:0.0} ms";
         LblMbps.Text = $"{t.Mbps:0.0} Mbps";
-        LblClients.Text = t.ConnectedClients == 1 ? $"1 ({t.LastClientIp})" : $"{t.ConnectedClients} conectados";
-        LblRes.Text = t.ActiveWidth == 0 ? "Sin video" : $"{t.ActiveWidth} × {t.ActiveHeight}";
-        LblEncoder.Text = t.HardwareEncoder ? $"{t.EncoderName} [HW]" : t.EncoderName;
+        LblClients.Text = t.ConnectedClients == 1 ? $"1 ({t.LastClientIp})" : $"{t.ConnectedClients} {UiText.T("conectados")}";
+        LblRes.Text = t.ActiveWidth == 0 ? UiText.T("Sin video") : $"{t.ActiveWidth} × {t.ActiveHeight}";
+        LblEncoder.Text = t.EncoderName == "Inactivo" ? UiText.T("Inactivo") : t.HardwareEncoder ? $"{t.EncoderName} [HW]" : t.EncoderName;
         LblOrientation.Text = $"{t.YawDeg:+0.0;-0.0;0.0}°  /  {t.PitchDeg:+0.0;-0.0;0.0}°  /  {t.RollDeg:+0.0;-0.0;0.0}°";
         LblSteamVrFrames.Text = !t.IsRunning || _config.SourceMode != CaptureSourceMode.SteamVR
-            ? "Selecciona SteamVR como origen e inicia el servidor."
+            ? UiText.T("Selecciona SteamVR como origen e inicia el servidor.")
             : !t.SteamVRDriverActive
-                ? "Esperando a que SteamVR cargue el visor AuraVR."
+                ? UiText.T("Esperando a que SteamVR cargue el visor AuraVR.")
                 : !t.SteamVRHasFrames
-                    ? "Visor detectado. Esperando el primer cuadro de SteamVR."
+                    ? UiText.T("Visor detectado. Esperando el primer cuadro de SteamVR.")
                     : t.SteamVRWidth == _config.TargetWidth && t.SteamVRHeight == _config.TargetHeight
-                        ? $"SteamVR entrega cuadros de {t.SteamVRWidth} × {t.SteamVRHeight}."
-                        : $"SteamVR entrega {t.SteamVRWidth} × {t.SteamVRHeight}. Reinicia SteamVR para aplicar la resolución del visor.";
+                        ? $"{UiText.T("SteamVR entrega cuadros de")} {t.SteamVRWidth} × {t.SteamVRHeight}."
+                        : $"{UiText.T("SteamVR entrega cuadros de")} {t.SteamVRWidth} × {t.SteamVRHeight}. {UiText.T("Reinicia SteamVR para aplicar la resolución del visor.")}";
     }
 
     private void SyncConfigFromUi()
@@ -516,13 +578,13 @@ public partial class MainWindow : Window
     {
         _config.MouseLookEnabled = BtnMouseLook.IsChecked == true;
         _config.Save();
-        AppendLog(_config.MouseLookEnabled ? "Mouse-Look ACTIVADO" : "Mouse-Look PAUSADO");
+        AppendLog(_config.MouseLookEnabled ? UiText.T("Mouse-Look ACTIVADO") : UiText.T("Mouse-Look PAUSADO"));
     }
 
     private void BtnCopyUrl_Click(object sender, RoutedEventArgs e)
     {
         Clipboard.SetText(_phoneUrl);
-        AppendLog("Enlace del visor copiado.");
+        AppendLog(UiText.T("Enlace del visor copiado."));
     }
 
     private void BtnAdbUsb_Click(object sender, RoutedEventArgs e)
@@ -534,7 +596,7 @@ public partial class MainWindow : Window
             _usbQrSelected = true;
             UpdateQrForSelectedIp();
         }
-        MessageBox.Show(msg, "Conexión USB (ADB)", MessageBoxButton.OK, ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        MessageBox.Show(msg, UiText.T("Conexión USB (ADB)"), MessageBoxButton.OK, ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
     }
 
     private void BtnInstallDriver_Click(object sender, RoutedEventArgs e)
@@ -543,7 +605,7 @@ public partial class MainWindow : Window
         var (ok, msg) = SteamVRManager.InstallAndActivateDriver(_config);
         AppendLog(msg);
         RefreshSteamVrStatus();
-        MessageBox.Show(msg, "Driver SteamVR", MessageBoxButton.OK, ok ? MessageBoxImage.Information : MessageBoxImage.Error);
+        MessageBox.Show(msg, UiText.T("Driver SteamVR"), MessageBoxButton.OK, ok ? MessageBoxImage.Information : MessageBoxImage.Error);
     }
 
     private void BtnRestoreDriver_Click(object sender, RoutedEventArgs e)
@@ -551,7 +613,7 @@ public partial class MainWindow : Window
         var (ok, msg) = SteamVRManager.RestorePreviousDriver();
         AppendLog(msg);
         RefreshSteamVrStatus();
-        MessageBox.Show(msg, "Restaurar SteamVR", MessageBoxButton.OK, ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        MessageBox.Show(msg, UiText.T("Restaurar SteamVR"), MessageBoxButton.OK, ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
     }
 
     private async void BtnLaunchSteamVr_Click(object sender, RoutedEventArgs e)
@@ -562,14 +624,14 @@ public partial class MainWindow : Window
         {
             var status = SteamVRManager.GetStatus();
             if (!status.DriverRegistered || !status.DriverForced)
-                throw new InvalidOperationException("Activa el controlador AuraVR en esta pestaña para continuar.");
+                throw new InvalidOperationException(UiText.T("Activa el controlador AuraVR en esta pestaña para continuar."));
             if (SteamVRManager.IsRunning())
-                throw new InvalidOperationException("Cierra SteamVR y vuelve a abrirlo desde AuraVR para aplicar la configuración del visor.");
+                throw new InvalidOperationException(UiText.T("Cierra SteamVR y vuelve a abrirlo desde AuraVR para aplicar la configuración del visor."));
             CmbSourceMode.SelectedIndex = (int)CaptureSourceMode.SteamVR;
             await StartStreamingAsync();
             if (!SteamVRManager.LaunchSteamVR())
-                throw new InvalidOperationException("No se pudo iniciar SteamVR.");
-            AppendLog("Iniciando SteamVR. Escanea el QR para conectar el visor.");
+                throw new InvalidOperationException(UiText.T("No se pudo iniciar SteamVR."));
+            AppendLog(UiText.T("Iniciando SteamVR. Escanea el QR para conectar el visor."));
         }
         catch (Exception ex)
         {

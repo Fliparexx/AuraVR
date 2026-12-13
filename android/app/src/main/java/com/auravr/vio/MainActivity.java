@@ -134,31 +134,33 @@ public final class MainActivity extends Activity {
         header.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout identity = column();
         label(identity, "AuraVR 2K", 30, TEXT, true, 0);
-        label(identity, "Visor de PC", 15, MUTED, false, 4);
+        label(identity, I18n.t("Visor de PC"), 15, MUTED, false, 4);
         header.addView(identity, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         ImageView emblem = new ImageView(this);
         emblem.setImageResource(R.drawable.auravr_headset);
         emblem.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         header.addView(emblem, new LinearLayout.LayoutParams(dp(84), dp(68)));
         append(hero, header, 0);
+        button(hero, "🌐  " + I18n.t("Idioma") + " · " + I18n.languages.get(I18n.language()),
+                false, 12, this::chooseLanguage);
 
-        button(hero, "Abrir visor", true, 18, this::openViewer);
+        button(hero, I18n.t("Abrir visor"), true, 18, this::openViewer);
         viewerFeedback = label(hero, "", 13, ALERT, false, 8);
         viewerFeedback.setVisibility(View.GONE);
         viewerFeedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
     }
 
     private void addConnectionCard(LinearLayout form, SharedPreferences settings) {
-        LinearLayout connection = card(form, "Conexión");
-        wireless = toggle(connection, "Usar Wi‑Fi", settings.getBoolean("wireless", !settings.contains("port")), 7);
+        LinearLayout connection = card(form, I18n.t("Conexión"));
+        wireless = toggle(connection, I18n.t("Usar Wi‑Fi"), settings.getBoolean("wireless", !settings.contains("port")), 7);
         pairedServer = label(connection, "", 14, MUTED, false, 4);
-        button(connection, "Escanear QR de la PC", true, 10, this::scanPairing);
-        button(connection, "Pegar enlace de conexión Wi‑Fi", false, 10, this::pastePairing);
-        button(connection, "Abrir en el navegador", false, 7, () -> {
+        button(connection, I18n.t("Escanear QR de la PC"), true, 10, this::scanPairing);
+        button(connection, I18n.t("Pegar enlace de conexión Wi‑Fi"), false, 10, this::pastePairing);
+        button(connection, I18n.t("Abrir en el navegador"), false, 7, () -> {
             try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(selectedConnection().viewerUrl()))); }
             catch (RuntimeException error) { showFeedback(viewerFeedback, error.getMessage()); }
         });
-        portLabel = label(connection, "Puerto HTTP reenviado por USB", 13, MUTED, false, 12);
+        portLabel = label(connection, I18n.t("Puerto HTTP reenviado por USB"), 13, MUTED, false, 12);
         port = input(connection, settings.getString("port", "8080"));
         port.setId(R.id.auravr_usb_port);
         portLabel.setLabelFor(port.getId());
@@ -172,7 +174,7 @@ public final class MainActivity extends Activity {
     }
 
     private void addTrackingCard(LinearLayout form, SharedPreferences settings, Bundle state) {
-        LinearLayout tracking = card(form, "Seguimiento 6DoF");
+        LinearLayout tracking = card(form, I18n.t("Seguimiento 6DoF"));
         status = label(tracking, "", 14, MUTED, false, 10);
         status.setTypeface(Typeface.MONOSPACE);
         status.setBackground(surface(INPUT, 11, BORDER));
@@ -181,43 +183,53 @@ public final class MainActivity extends Activity {
         trackingFeedback.setVisibility(View.GONE);
         trackingFeedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
 
-        button(tracking, "Iniciar seguimiento", false, 10, this::start);
-        button(tracking, "Probar seguimiento en este teléfono", false, 6, this::openLocalTest);
-        button(tracking, "Detener seguimiento", false, 6, () -> {
+        button(tracking, I18n.t("Iniciar seguimiento"), false, 10, this::start);
+        button(tracking, I18n.t("Probar seguimiento en este teléfono"), false, 6, this::openLocalTest);
+        button(tracking, I18n.t("Detener seguimiento"), false, 6, () -> {
             trackingFeedback.setVisibility(View.GONE);
             if (TrackingService.calibrating) {
-                showFeedback(trackingFeedback, "Termina la grabación desde Grabar calibración de cámara.");
+                showFeedback(trackingFeedback, I18n.t("Termina la grabación desde Grabar calibración de cámara."));
                 return;
             }
             stopService(new Intent(this, TrackingService.class));
         });
-        hands = toggle(tracking, "Compartir cámara con los mandos", settings.getBoolean("hands", false), 8);
+        hands = toggle(tracking, I18n.t("Compartir cámara con los mandos"), settings.getBoolean("hands", false), 8);
         hands.setId(R.id.auravr_share_hands);
-        button(tracking, getString(R.string.imu_guide_title), false, 8, this::showImuGuide);
-        button(tracking, "Grabar calibración de cámara", false, 8, this::showCalibrationCapture);
+        button(tracking, I18n.t(getString(R.string.imu_guide_title)), false, 8, this::showImuGuide);
+        button(tracking, I18n.t("Grabar calibración de cámara"), false, 8, this::showCalibrationCapture);
         calibrationToggle = button(tracking, "", false, 8, () -> setCalibrationOpen(calibration.getVisibility() != View.VISIBLE));
         calibration = column();
         append(tracking, calibration, 8);
         profileSummary = label(calibration, "", 13, MUTED, false, 0);
-        button(calibration, getString(R.string.imu_import_camera), false, 8, () -> importFile(0));
-        button(calibration, getString(R.string.imu_import_sensor), false, 6, () -> importFile(1));
+        button(calibration, I18n.t(getString(R.string.imu_import_camera)), false, 8, () -> importFile(0));
+        button(calibration, I18n.t(getString(R.string.imu_import_sensor)), false, 6, () -> importFile(1));
 
-        cameraId = field(calibration, "ID de la cámara trasera calibrada", settings.getString("camera", "0"),
+        cameraId = field(calibration, I18n.t("ID de la cámara trasera calibrada"), settings.getString("camera", "0"),
             InputType.TYPE_CLASS_TEXT, R.id.auravr_camera_id);
-        fps = field(calibration, "FPS de cámara (15–60)", settings.getString("fps", "30"),
+        fps = field(calibration, I18n.t("FPS de cámara (15–60)"), settings.getString("fps", "30"),
             InputType.TYPE_CLASS_NUMBER, R.id.auravr_camera_fps);
-        label(calibration, "Montaje del teléfono en el visor", 15, TEXT, true, 15);
-        final String[] names = {"X hacia la derecha (cm)", "Y hacia arriba (cm)", "Z hacia tus ojos (cm)",
-                                "Giro horizontal (°)", "Inclinación vertical (°)", "Rotación de pantalla (°)"};
+        label(calibration, I18n.t("Montaje del teléfono en el visor"), 15, TEXT, true, 15);
+        final String[] names = {I18n.t("X hacia la derecha (cm)"), I18n.t("Y hacia arriba (cm)"), I18n.t("Z hacia tus ojos (cm)"),
+                                I18n.t("Giro horizontal (°)"), I18n.t("Inclinación vertical (°)"), I18n.t("Rotación de pantalla (°)")};
         final int[] ids = {R.id.auravr_mount_x, R.id.auravr_mount_y, R.id.auravr_mount_z,
                            R.id.auravr_mount_heading, R.id.auravr_mount_pitch, R.id.auravr_mount_roll};
         mountFields = new EditText[names.length];
         for (int index = 0; index < names.length; index++)
             mountFields[index] = field(calibration, names[index], settings.getString("mount" + index, index < 3 ? "" : "0"),
                 InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL | InputType.TYPE_NUMBER_FLAG_SIGNED, ids[index]);
-        button(calibration, "Diagnóstico de cámaras", false, 12, this::reportCameras);
+        button(calibration, I18n.t("Diagnóstico de cámaras"), false, 12, this::reportCameras);
         updateCalibrationSummary();
         setCalibrationOpen(state != null && state.getBoolean("calibrationOpen"));
+    }
+
+    private void chooseLanguage() {
+        String[] codes = I18n.languages.keySet().toArray(new String[0]);
+        String[] names = I18n.languages.values().toArray(new String[0]);
+        new AlertDialog.Builder(this).setTitle(I18n.t("Idioma"))
+            .setSingleChoiceItems(names, java.util.Arrays.asList(codes).indexOf(I18n.language()), (dialog, index) -> {
+                dialog.dismiss();
+                if (I18n.select(this, codes[index])) recreate();
+            }).show();
     }
 
     private void openViewer() {
@@ -226,7 +238,7 @@ public final class MainActivity extends Activity {
             startActivity(new Intent(this, ViewerActivity.class).putExtra(ViewerActivity.EXTRA_VIEWER_LINK, link));
             viewerFeedback.setVisibility(View.GONE);
         } catch (android.content.ActivityNotFoundException missing) {
-            showFeedback(viewerFeedback, "No se pudo abrir el visor.");
+            showFeedback(viewerFeedback, I18n.t("No se pudo abrir el visor."));
         } catch (RuntimeException error) {
             showFeedback(viewerFeedback, error.getMessage());
         }
@@ -234,12 +246,12 @@ public final class MainActivity extends Activity {
 
     private void openLocalTest() {
         if (TrackingService.calibrating || (TrackingService.trackingActive && !TrackingService.diagnosing)) {
-            showFeedback(trackingFeedback, "Detén el seguimiento o termina la grabación antes de iniciar la prueba.");
+            showFeedback(trackingFeedback, I18n.t("Detén el seguimiento o termina la grabación antes de iniciar la prueba."));
             return;
         }
         if (!hasProfile(0) || !hasProfile(1)) {
             setCalibrationOpen(true);
-            showFeedback(trackingFeedback, "Importa tus dos archivos de calibración antes de probar el seguimiento.");
+            showFeedback(trackingFeedback, I18n.t("Importa tus dos archivos de calibración antes de probar el seguimiento."));
             return;
         }
         try {
@@ -250,18 +262,18 @@ public final class MainActivity extends Activity {
             startActivity(new Intent(this, LocalTestActivity.class).putExtra("camera", camera).putExtra("fps", rate));
         } catch (IllegalArgumentException invalid) {
             setCalibrationOpen(true);
-            showFeedback(trackingFeedback, "Revisa el ID de cámara y los FPS (15–60).");
+            showFeedback(trackingFeedback, I18n.t("Revisa el ID de cámara y los FPS (15–60)."));
         }
     }
 
     private void setCalibrationOpen(boolean open) {
         calibration.setVisibility(open ? View.VISIBLE : View.GONE);
-        calibrationToggle.setText(open ? "Ocultar calibración y cámara" : "Calibración y cámara");
+        calibrationToggle.setText(open ? I18n.t("Ocultar calibración y cámara") : I18n.t("Calibración y cámara"));
     }
 
     private void updateCalibrationSummary() {
-        String summary = (hasProfile(0) ? "Cámara–IMU importada" : "Falta calibración cámara–IMU") + "\n" +
-            (hasProfile(1) ? "IMU importada" : "Falta calibración IMU");
+        String summary = (hasProfile(0) ? I18n.t("Cámara–IMU importada") : I18n.t("Falta calibración cámara–IMU")) + "\n" +
+            (hasProfile(1) ? I18n.t("IMU importada") : I18n.t("Falta calibración IMU"));
         profileSummary.setText(summary);
         if (guideProfiles != null) guideProfiles.setText(summary);
     }
@@ -275,39 +287,39 @@ public final class MainActivity extends Activity {
         LinearLayout content = column();
         content.setPadding(dp(24), dp(12), dp(24), dp(16));
         scroll.addView(content);
-        label(content, getString(R.string.imu_guide_intro), 15, TEXT, false, 0);
+        label(content, I18n.t(getString(R.string.imu_guide_intro)), 15, TEXT, false, 0);
         guideSection(content, R.string.imu_guide_files_title, R.string.imu_guide_files);
         guideSection(content, R.string.imu_guide_missing_title, R.string.imu_guide_missing);
-        button(content, getString(R.string.imu_guide_details), false, 8, () -> {
+        button(content, I18n.t(getString(R.string.imu_guide_details)), false, 8, () -> {
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://docs.openvins.com/gs-calibration.html")));
             } catch (android.content.ActivityNotFoundException error) {
-                Toast.makeText(this, "Abre la documentación de OpenVINS desde un navegador.", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, I18n.t("Abre la documentación de OpenVINS desde un navegador."), Toast.LENGTH_LONG).show();
             }
         });
         guideSection(content, R.string.imu_guide_import_title, R.string.imu_guide_import);
         guideProfiles = label(content, "", 14, ACCENT, true, 8);
         guideProfiles.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         updateCalibrationSummary();
-        button(content, getString(R.string.imu_import_camera), false, 8, () -> importFile(0));
-        button(content, getString(R.string.imu_import_sensor), false, 6, () -> importFile(1));
+        button(content, I18n.t(getString(R.string.imu_import_camera)), false, 8, () -> importFile(0));
+        button(content, I18n.t(getString(R.string.imu_import_sensor)), false, 6, () -> importFile(1));
         guideFeedback = label(content, "", 14, ALERT, false, 8);
         guideFeedback.setVisibility(View.GONE);
         guideFeedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         guideSection(content, R.string.imu_guide_mount_title, R.string.imu_guide_mount);
-        button(content, getString(R.string.imu_guide_diagnostics), false, 8, this::reportCameras);
+        button(content, I18n.t(getString(R.string.imu_guide_diagnostics)), false, 8, this::reportCameras);
         guideSection(content, R.string.imu_guide_start_title, R.string.imu_guide_start);
-        label(content, getString(R.string.imu_guide_problem), 14, MUTED, false, 12);
-        new AlertDialog.Builder(this).setTitle(R.string.imu_guide_title).setView(scroll)
-            .setPositiveButton("Volver", null).setOnDismissListener(dialog -> {
+        label(content, I18n.t(getString(R.string.imu_guide_problem)), 14, MUTED, false, 12);
+        new AlertDialog.Builder(this).setTitle(I18n.t(getString(R.string.imu_guide_title))).setView(scroll)
+            .setPositiveButton(I18n.t("Volver"), null).setOnDismissListener(dialog -> {
                 guideProfiles = null;
                 guideFeedback = null;
             }).show();
     }
 
     private void guideSection(LinearLayout content, int title, int explanation) {
-        label(content, getString(title), 16, TEXT, true, 16).setAccessibilityHeading(true);
-        label(content, getString(explanation), 15, MUTED, false, 4);
+        label(content, I18n.t(getString(title)), 16, TEXT, true, 16).setAccessibilityHeading(true);
+        label(content, I18n.t(getString(explanation)), 15, MUTED, false, 4);
     }
 
     private void showCalibrationCapture() {
@@ -316,11 +328,11 @@ public final class MainActivity extends Activity {
         LinearLayout content = column();
         content.setPadding(dp(20), dp(8), dp(20), dp(12));
         scroll.addView(content);
-        label(content, "Muestra el patrón de calibración con el zoom fijo. Mide de borde a borde un cuadrado negro y anota su ancho.", 14, TEXT, false, 0);
-        label(content, "Durante la grabación, gira e inclina el teléfono y cambia la distancia despacio. Mantén el patrón dentro de la vista previa.", 14, MUTED, false, 8);
+        label(content, I18n.t("Muestra el patrón de calibración con el zoom fijo. Mide de borde a borde un cuadrado negro y anota su ancho."), 14, TEXT, false, 0);
+        label(content, I18n.t("Durante la grabación, gira e inclina el teléfono y cambia la distancia despacio. Mantén el patrón dentro de la vista previa."), 14, MUTED, false, 8);
 
         capturePreview = new ImageView(this);
-        capturePreview.setContentDescription("Vista previa del patrón");
+        capturePreview.setContentDescription(I18n.t("Vista previa del patrón"));
         capturePreview.setScaleType(ImageView.ScaleType.FIT_CENTER);
         capturePreview.setBackground(surface(INPUT, 10, BORDER));
         LinearLayout.LayoutParams previewSize = new LinearLayout.LayoutParams(
@@ -332,11 +344,11 @@ public final class MainActivity extends Activity {
         captureFeedback.setVisibility(View.GONE);
         captureFeedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
 
-        startCaptureButton = button(content, "Iniciar grabación", true, 10, this::startCalibrationCapture);
-        finishCaptureButton = button(content, "Terminar grabación", true, 10, this::finishCalibrationCapture);
-        saveCaptureButton = button(content, "Guardar ZIP", false, 6, this::chooseCalibrationDestination);
-        captureDialog = new AlertDialog.Builder(this).setTitle("Calibración cámara–IMU").setView(scroll)
-            .setPositiveButton("Cerrar", null).create();
+        startCaptureButton = button(content, I18n.t("Iniciar grabación"), true, 10, this::startCalibrationCapture);
+        finishCaptureButton = button(content, I18n.t("Terminar grabación"), true, 10, this::finishCalibrationCapture);
+        saveCaptureButton = button(content, I18n.t("Guardar ZIP"), false, 6, this::chooseCalibrationDestination);
+        captureDialog = new AlertDialog.Builder(this).setTitle(I18n.t("Calibración cámara–IMU")).setView(scroll)
+            .setPositiveButton(I18n.t("Cerrar"), null).create();
         captureDialog.setOnDismissListener(dialog -> {
             captureDialog = null;
             capturePreview = null;
@@ -350,7 +362,7 @@ public final class MainActivity extends Activity {
     private void startCalibrationCapture() {
         captureFeedback.setVisibility(View.GONE);
         if (TrackingService.trackingActive) {
-            showFeedback(captureFeedback, "Detén el seguimiento 6DoF antes de abrir la cámara para calibrar.");
+            showFeedback(captureFeedback, I18n.t("Detén el seguimiento 6DoF antes de abrir la cámara para calibrar."));
             return;
         }
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
@@ -362,14 +374,14 @@ public final class MainActivity extends Activity {
         try {
             int rate = readInt(fps, 15, 60);
             String camera = cameraId.getText().toString().trim();
-            if (camera.isEmpty()) throw new IllegalArgumentException("Indica el ID de la cámara en Calibración y cámara.");
+            if (camera.isEmpty()) throw new IllegalArgumentException(I18n.t("Indica el ID de la cámara en Calibración y cámara."));
             startForegroundService(new Intent(this, TrackingService.class).setAction(TrackingService.ACTION_CALIBRATE)
                 .putExtra("camera", camera).putExtra("fps", rate));
             captureStartRequestedAt = SystemClock.uptimeMillis();
             captureFinishRequested = false;
             refreshCalibrationCapture(TrackingService.status);
         } catch (NumberFormatException error) {
-            showFeedback(captureFeedback, "Indica los FPS de cámara en Calibración y cámara.");
+            showFeedback(captureFeedback, I18n.t("Indica los FPS de cámara en Calibración y cámara."));
         } catch (RuntimeException error) {
             showFeedback(captureFeedback, error.getMessage());
         }
@@ -398,8 +410,8 @@ public final class MainActivity extends Activity {
         if (recording) captureStartRequestedAt = 0;
         else if (!starting) captureFinishRequested = false;
         boolean lastCaptureSaved = TrackingService.calibrationArchive(this).isFile();
-        String displayStatus = starting ? "Abriendo la cámara…" : message;
-        if (TrackingService.trackingActive) displayStatus = "Detén el seguimiento 6DoF para grabar.";
+        String displayStatus = starting ? I18n.t("Abriendo la cámara…") : message;
+        if (TrackingService.trackingActive) displayStatus = I18n.t("Detén el seguimiento 6DoF para grabar.");
         if (!TextUtils.equals(captureStatus.getText(), displayStatus)) captureStatus.setText(displayStatus);
         startCaptureButton.setVisibility(recording ? View.GONE : View.VISIBLE);
         startCaptureButton.setEnabled(!starting && !exportingCapture);
@@ -408,7 +420,7 @@ public final class MainActivity extends Activity {
         boolean canSave = !recording && !starting && lastCaptureSaved && !exportingCapture;
         saveCaptureButton.setEnabled(canSave);
         saveCaptureButton.setAlpha(canSave ? 1f : 0.55f);
-        saveCaptureButton.setText(exportingCapture ? "Guardando…" : "Guardar ZIP");
+        saveCaptureButton.setText(exportingCapture ? I18n.t("Guardando…") : I18n.t("Guardar ZIP"));
         Bitmap latest = TrackingService.calibrationPreview;
         if (latest != displayedPreview) {
             capturePreview.setImageBitmap(latest);
@@ -429,7 +441,7 @@ public final class MainActivity extends Activity {
     private void exportCalibration(Uri destination) {
         File source = TrackingService.calibrationArchive(this);
         if (!source.isFile()) {
-            Toast.makeText(this, "No hay una grabación completa para guardar.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, I18n.t("No hay una grabación completa para guardar."), Toast.LENGTH_LONG).show();
             return;
         }
         exportingCapture = true;
@@ -438,13 +450,13 @@ public final class MainActivity extends Activity {
         new Thread(() -> {
             String result;
             try (OutputStream output = context.getContentResolver().openOutputStream(destination, "w")) {
-                if (output == null) throw new IOException("No se pudo abrir el destino.");
+                if (output == null) throw new IOException(I18n.t("No se pudo abrir el destino."));
                 Files.copy(source.toPath(), output);
-                result = "ZIP guardado.";
+                result = I18n.t("ZIP guardado.");
             } catch (IOException | RuntimeException error) {
                 try { DocumentsContract.deleteDocument(context.getContentResolver(), destination); }
                 catch (IOException | RuntimeException ignored) { }
-                result = "No se pudo guardar el ZIP. Puedes volver a intentarlo.";
+                result = I18n.t("No se pudo guardar el ZIP. Puedes volver a intentarlo.");
             }
             String feedback = result;
             handler.post(() -> {
@@ -475,11 +487,11 @@ public final class MainActivity extends Activity {
 
     private void scanPairing() {
         if (TrackingService.calibrating || TrackingService.trackingActive) {
-            showFeedback(viewerFeedback, "La cámara está en uso. Termina la grabación o detén el seguimiento para escanear. También puedes pegar el enlace de la PC.");
+            showFeedback(viewerFeedback, I18n.t("La cámara está en uso. Termina la grabación o detén el seguimiento para escanear. También puedes pegar el enlace de la PC."));
             return;
         }
         ScanOptions scan = new ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-            .setPrompt("Apunta la cámara al QR de AuraVR en la PC").setBeepEnabled(false)
+            .setPrompt(I18n.t("Apunta la cámara al QR de AuraVR en la PC")).setBeepEnabled(false)
             .setOrientationLocked(false).setBarcodeImageEnabled(false);
         startActivityForResult(scan.createScanIntent(this), SCAN_PAIRING);
     }
@@ -489,7 +501,7 @@ public final class MainActivity extends Activity {
         body.setPadding(dp(20), dp(10), dp(20), 0);
         EditText input = input(body, "");
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        input.setHint("Enlace del QR de AuraVR");
+        input.setHint(I18n.t("Enlace del QR de AuraVR"));
         ClipboardManager clipboard = getSystemService(ClipboardManager.class);
         ClipData clip = clipboard == null ? null : clipboard.getPrimaryClip();
         if (clip != null && clip.getItemCount() > 0) {
@@ -497,8 +509,8 @@ public final class MainActivity extends Activity {
             if (text != null && (text.toString().startsWith("https://") || text.toString().startsWith("auravr://")))
                 input.setText(text);
         }
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Vincular con la PC").setView(body)
-            .setNegativeButton("Cancelar", null).setPositiveButton("Guardar enlace", null).create();
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(I18n.t("Vincular con la PC")).setView(body)
+            .setNegativeButton(I18n.t("Cancelar"), null).setPositiveButton(I18n.t("Guardar enlace"), null).create();
         dialog.setOnShowListener(view -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
             try { pair(input.getText().toString()); dialog.dismiss(); }
             catch (IllegalArgumentException error) { input.setError(error.getMessage()); }
@@ -527,16 +539,16 @@ public final class MainActivity extends Activity {
         boolean wifi = wireless.isChecked();
         portLabel.setVisibility(wifi ? View.GONE : View.VISIBLE);
         port.setVisibility(portLabel.getVisibility());
-        pairedServer.setText(wifi ? (wifiConnection == null ? "Escanea el QR de AuraVR en la PC para vincular el visor."
-            : "PC enlazada: " + wifiConnection.server()) : "USB mediante ADB.");
+        pairedServer.setText(wifi ? (wifiConnection == null ? I18n.t("Escanea el QR de AuraVR en la PC para vincular el visor.")
+            : I18n.t("PC enlazada: ") + wifiConnection.server()) : I18n.t("USB mediante ADB."));
     }
 
     private VioConnection selectedConnection() {
         if (!wireless.isChecked()) {
             try { return VioConnection.usb(readInt(port, 1, 65535)); }
-            catch (IllegalArgumentException error) { throw new IllegalArgumentException("Introduce un puerto USB entre 1 y 65535."); }
+            catch (IllegalArgumentException error) { throw new IllegalArgumentException(I18n.t("Introduce un puerto USB entre 1 y 65535.")); }
         }
-        if (wifiConnection == null) throw new IllegalArgumentException("Vincula este teléfono con el QR de AuraVR en la PC.");
+        if (wifiConnection == null) throw new IllegalArgumentException(I18n.t("Vincula este teléfono con el QR de AuraVR en la PC."));
         return wifiConnection;
     }
 
@@ -557,10 +569,10 @@ public final class MainActivity extends Activity {
 
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
-            String message = TrackingService.status;
+            String message = I18n.t(TrackingService.status);
             if (!message.equals(lastStatus)) {
                 status.setText(message);
-                status.setTextColor(message.startsWith("6DoF activo") ? ACCENT : MUTED);
+                status.setTextColor(message.startsWith(I18n.t("6DoF activo")) ? ACCENT : MUTED);
                 lastStatus = message;
             }
             refreshCalibrationCapture(message);
@@ -571,7 +583,7 @@ public final class MainActivity extends Activity {
     private void start() {
         trackingFeedback.setVisibility(View.GONE);
         if (TrackingService.calibrating) {
-            showFeedback(trackingFeedback, "Termina la grabación de calibración para iniciar el seguimiento.");
+            showFeedback(trackingFeedback, I18n.t("Termina la grabación de calibración para iniciar el seguimiento."));
             return;
         }
         if (!hasProfile(0) || !hasProfile(1)) {
@@ -589,15 +601,15 @@ public final class MainActivity extends Activity {
             VioConnection connection = selectedConnection();
             int frameRate = readInt(fps, 15, 60);
             String camera = cameraId.getText().toString().trim();
-            if (camera.isEmpty()) throw new IllegalArgumentException("Indica el ID calibrado.");
+            if (camera.isEmpty()) throw new IllegalArgumentException(I18n.t("Indica el ID calibrado."));
             float[] raw = new float[mountFields.length];
             for (int index = 0; index < raw.length; index++) {
                 raw[index] = Float.parseFloat(mountFields[index].getText().toString().replace(',', '.'));
                 if (!Float.isFinite(raw[index]) || Math.abs(raw[index]) > (index < 3 ? 35 : 180))
-                    throw new IllegalArgumentException("Revisa las medidas del montaje.");
+                    throw new IllegalArgumentException(I18n.t("Revisa las medidas del montaje."));
             }
             if (Math.sqrt(raw[0]*raw[0]+raw[1]*raw[1]+raw[2]*raw[2]) > 35)
-                throw new IllegalArgumentException("Mide la distancia hasta los ojos en centímetros.");
+                throw new IllegalArgumentException(I18n.t("Mide la distancia hasta los ojos en centímetros."));
             SharedPreferences.Editor saved = getPreferences(MODE_PRIVATE).edit().putString("camera", camera)
                 .putString("fps", Integer.toString(frameRate))
                 .putBoolean("hands", hands.isChecked());
@@ -611,7 +623,7 @@ public final class MainActivity extends Activity {
                 .putExtra("mount", VioPackets.mount(raw[0], raw[1], raw[2], raw[3], raw[4], raw[5])));
         } catch (NumberFormatException error) {
             setCalibrationOpen(true);
-            showFeedback(trackingFeedback, "Revisa los FPS y completa las medidas de la cámara a los ojos.");
+            showFeedback(trackingFeedback, I18n.t("Revisa los FPS y completa las medidas de la cámara a los ojos."));
         } catch (RuntimeException error) {
             showFeedback(trackingFeedback, error.getMessage());
         }
@@ -622,7 +634,7 @@ public final class MainActivity extends Activity {
         if (request == CAMERA_PERMISSION && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) start();
         if (request == CAPTURE_CAMERA_PERMISSION && captureDialog != null) {
             if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) startCalibrationCapture();
-            else showFeedback(captureFeedback, "Permite el acceso a la cámara para hacer la grabación.");
+            else showFeedback(captureFeedback, I18n.t("Permite el acceso a la cámara para hacer la grabación."));
         }
     }
 
@@ -638,7 +650,7 @@ public final class MainActivity extends Activity {
                 try { pair(data.getStringExtra(Intents.Scan.RESULT)); openViewer(); }
                 catch (IllegalArgumentException error) { showFeedback(viewerFeedback, error.getMessage()); }
             } else if (data != null && data.getBooleanExtra(Intents.Scan.MISSING_CAMERA_PERMISSION, false)) {
-                showFeedback(viewerFeedback, "Permite la cámara para escanear el QR o pega el enlace de conexión.");
+                showFeedback(viewerFeedback, I18n.t("Permite la cámara para escanear el QR o pega el enlace de conexión."));
             }
             return;
         }
@@ -650,10 +662,10 @@ public final class MainActivity extends Activity {
         String name = PROFILE[request - 200];
         try (InputStream input = getContentResolver().openInputStream(data.getData());
              ByteArrayOutputStream buffer = new ByteArrayOutputStream()) {
-            if (input == null) throw new IOException("No se pudo leer el archivo.");
+            if (input == null) throw new IOException(I18n.t("No se pudo leer el archivo."));
             byte[] block = new byte[4096];
             for (int count; (count = input.read(block)) != -1 && buffer.size() <= 128_000;) buffer.write(block, 0, count);
-            if (buffer.size() > 128_000 || buffer.size() < 32) throw new IOException("Archivo de calibración no válido.");
+            if (buffer.size() > 128_000 || buffer.size() < 32) throw new IOException(I18n.t("Archivo de calibración no válido."));
             String yaml = new String(buffer.toByteArray(), StandardCharsets.UTF_8);
             if (yaml.startsWith("\uFEFF")) yaml = yaml.substring(1);
             yaml = yaml.replaceFirst("^\\s*%YAML[^\\r\\n]*[\\r\\n]+", "");
@@ -673,13 +685,13 @@ public final class MainActivity extends Activity {
             for (String id : manager.getCameraIdList()) {
                 CameraCharacteristics camera = manager.getCameraCharacteristics(id);
                 if (!Integer.valueOf(CameraCharacteristics.LENS_FACING_BACK).equals(camera.get(CameraCharacteristics.LENS_FACING))) continue;
-                result.append("Cámara ").append(id)
-                    .append(" · reloj ").append(camera.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE))
-                    .append(" · referencia ").append(camera.get(CameraCharacteristics.LENS_POSE_REFERENCE))
-                    .append(" · intrínsecos ").append(java.util.Arrays.toString(camera.get(CameraCharacteristics.LENS_INTRINSIC_CALIBRATION)))
-                    .append(" · distorsión ").append(java.util.Arrays.toString(camera.get(CameraCharacteristics.LENS_DISTORTION)))
-                    .append(" · rotación ").append(java.util.Arrays.toString(camera.get(CameraCharacteristics.LENS_POSE_ROTATION)))
-                    .append(" · traslación ").append(java.util.Arrays.toString(camera.get(CameraCharacteristics.LENS_POSE_TRANSLATION)))
+                result.append(I18n.t("Cámara ")).append(id)
+                    .append(I18n.t(" · reloj ")).append(camera.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE))
+                    .append(I18n.t(" · referencia ")).append(camera.get(CameraCharacteristics.LENS_POSE_REFERENCE))
+                    .append(I18n.t(" · intrínsecos ")).append(java.util.Arrays.toString(camera.get(CameraCharacteristics.LENS_INTRINSIC_CALIBRATION)))
+                    .append(I18n.t(" · distorsión ")).append(java.util.Arrays.toString(camera.get(CameraCharacteristics.LENS_DISTORTION)))
+                    .append(I18n.t(" · rotación ")).append(java.util.Arrays.toString(camera.get(CameraCharacteristics.LENS_POSE_ROTATION)))
+                    .append(I18n.t(" · traslación ")).append(java.util.Arrays.toString(camera.get(CameraCharacteristics.LENS_POSE_TRANSLATION)))
                     .append('\n');
             }
         } catch (Exception error) {
@@ -687,19 +699,19 @@ public final class MainActivity extends Activity {
         }
         ScrollView scroll = new ScrollView(this);
         TextView details = new TextView(this);
-        details.setText(result.length() == 0 ? "No se encontró una cámara trasera." : result.toString());
+        details.setText(result.length() == 0 ? I18n.t("No se encontró una cámara trasera.") : result.toString());
         details.setTextColor(TEXT);
         details.setTextSize(14);
         details.setTextIsSelectable(true);
         details.setPadding(dp(20), dp(10), dp(20), dp(10));
         scroll.addView(details);
-        new AlertDialog.Builder(this).setTitle("Diagnóstico de cámaras").setView(scroll)
-            .setPositiveButton("Cerrar", null).show();
+        new AlertDialog.Builder(this).setTitle(I18n.t("Diagnóstico de cámaras")).setView(scroll)
+            .setPositiveButton(I18n.t("Cerrar"), null).show();
     }
 
     private static int readInt(EditText field, int low, int high) {
         int value = Integer.parseInt(field.getText().toString());
-        if (value < low || value > high) throw new IllegalArgumentException("Valor fuera del intervalo: " + low + "–" + high);
+        if (value < low || value > high) throw new IllegalArgumentException(I18n.t("Valor fuera del intervalo: ") + low + "–" + high);
         return value;
     }
 
@@ -801,7 +813,7 @@ public final class MainActivity extends Activity {
     }
 
     private static void showFeedback(TextView view, String message) {
-        view.setText(message == null ? "No se pudo completar la acción." : message);
+        view.setText(message == null ? I18n.t("No se pudo completar la acción.") : message);
         view.setVisibility(View.VISIBLE);
     }
 }

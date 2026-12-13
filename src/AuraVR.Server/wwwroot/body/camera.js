@@ -1,3 +1,5 @@
+import { localize, tr } from '../i18n.mjs';
+await localize();
 const element = id => document.getElementById(id);
 const camera = element('camera');
 const start = element('start');
@@ -14,7 +16,8 @@ const preview = document.querySelector('canvas');
 const context = preview.getContext('2d');
 const bridge = window.chrome?.webview;
 const samples = [];
-let reader, stream, model, projectTorso, stableReference;
+let reader, stream, model, projectTorso, projectArms, stableReference;
+let focal = 0;
 let pendingCenter = null;
 let session = 0;
 let lastFrame = 0;
@@ -25,7 +28,7 @@ function rememberSetup() {
   const key = 'auravr.webcam.';
   function save(name, value) {
     try { localStorage.setItem(key + name, value); }
-    catch { element('saved').textContent = 'No se pudieron guardar los ajustes.'; }
+    catch { element('saved').textContent = tr('No se pudieron guardar los ajustes.'); }
   }
   function read(name) {
     try { return localStorage.getItem(key + name); }
@@ -61,6 +64,7 @@ function shutdown(message) {
   start.disabled = camera.disabled = false;
   stop.disabled = center.disabled = true;
   pendingCenter = null;
+  focal = 0;
   samples.length = 0;
   joints.textContent = '';
   position.textContent = element('stats').textContent = '';
@@ -68,7 +72,7 @@ function shutdown(message) {
 }
 
 async function loadModel() {
-  ({projectTorso, stableReference} = await import('./torso.mjs'));
+  ({projectTorso, projectArms, stableReference} = await import('./torso.mjs'));
   const {FilesetResolver, PoseLandmarker} = await import('../hand-model/vision_bundle.mjs');
   const files = await FilesetResolver.forVisionTasks(new URL('../hand-model/wasm', location.href).href);
   return PoseLandmarker.createFromOptions(files, {
@@ -82,7 +86,7 @@ async function listCameras(selected) {
   const inputs = devices.filter(device => device.kind === 'videoinput');
   if (!inputs.length) return;
   camera.replaceChildren(...inputs.map((device,i) =>
-    new Option(device.label || 'Cámara ' + (i+1), device.deviceId)));
+    new Option(device.label || tr('Cámara ') + (i+1), device.deviceId)));
   if (selected && inputs.some(input => input.deviceId === selected)) camera.value = selected;
 }
 
@@ -119,7 +123,7 @@ function drawLimbs(points, world) {
     }
   }
   const visible = i => Number(body[i].Visible);
-  joints.textContent = 'Muñecas ' + (visible(15)+visible(16)) + '/2 · Pies ' + (visible(27)+visible(28)) + '/2';
+  joints.textContent = tr('Muñecas ') + (visible(15)+visible(16)) + '/2 · ' + tr('Pies') + ' ' + (visible(27)+visible(28)) + '/2';
   return body;
 }
 
@@ -139,7 +143,7 @@ async function capture(id, track) {
   while (session === id) {
     const {value:frame, done} = await reader.read();
     if (session !== id) { frame?.close(); return; }
-    if (done) throw new Error('Se cerró la cámara.');
+    if (done) throw new Error(tr('Se cerró la cámara.'));
     const time = performance.now();
     try {
       if (frame.timestamp <= previousTimestamp) continue;
@@ -156,36 +160,38 @@ async function capture(id, track) {
       if (torso) {
         drawTorso(points);
         const body = limbs.checked ? drawLimbs(points, result.worldLandmarks[0]) : null;
+        if (body) projectArms(body, points, aspect, torso, focal);
         bridge.postMessage({Action:'frame', Frame:torso, Age:age, Points:body, PhoneHandsOnly:phoneOnly.checked});
         samples.push(torso);
         if (samples.length > 12) samples.shift();
-        state.textContent = 'Torso visible';
+        state.textContent = tr('Torso visible');
       } else {
         joints.textContent = '';
         samples.length = 0;
-        state.textContent = age > 200 ? 'Detección demasiado lenta' : 'Buscando hombros y caderas…';
+        state.textContent = age > 200 ? tr('Detección demasiado lenta') : tr('Buscando hombros y caderas…');
       }
       center.disabled = pendingCenter !== null;
       if (pendingCenter) {
         const remaining = Math.ceil((pendingCenter.deadline - time) / 1000);
         if (remaining > 0) {
-          state.textContent = 'Mira al portátil. Centrado en ' + remaining + ' s…';
+          state.textContent = tr('Mira al portátil. Centrado en ') + remaining + ' s…';
         } else {
           const reference = stableReference(samples);
           if (reference) {
+            focal = reference.Scale * pendingCenter.distance / pendingCenter.torso;
             bridge.postMessage({Action:'center', Frame:reference, Distance:pendingCenter.distance, Torso:pendingCenter.torso});
             pendingCenter = null;
           } else if (remaining <= -15) {
             pendingCenter = null;
-            position.textContent = 'No se pudo centrar. Vuelve a intentarlo.';
+            position.textContent = tr('No se pudo centrar. Vuelve a intentarlo.');
           } else {
-            state.textContent = 'Esperando a que se vean los hombros y las caderas sin moverse…';
+            state.textContent = tr('Esperando a que se vean los hombros y las caderas sin moverse…');
           }
         }
       }
       count++;
       if (time - startTime >= 1000) {
-        element('stats').textContent = Math.round(1000 * count / (time-startTime)) + ' FPS · ' + Math.round(age) + ' ms de análisis';
+        element('stats').textContent = Math.round(1000 * count / (time-startTime)) + ' FPS · ' + Math.round(age) + tr(' ms de análisis');
         count = 0;
         startTime = time;
       }
@@ -198,10 +204,10 @@ start.onclick = async () => {
   start.disabled = camera.disabled = true;
   stop.disabled = false;
   try {
-    state.textContent = 'Cargando MediaPipe en esta PC…';
+    state.textContent = tr('Cargando MediaPipe en esta PC…');
     model ??= await loadModel();
     if (session !== id) return;
-    state.textContent = 'Esperando permiso de cámara…';
+    state.textContent = tr('Esperando permiso de cámara…');
     const input = await navigator.mediaDevices.getUserMedia({audio:false, video:{
       deviceId:camera.value ? {exact:camera.value} : undefined,
       width:{ideal:960}, height:{ideal:540}, frameRate:{ideal:30, max:30}
@@ -210,14 +216,14 @@ start.onclick = async () => {
     stream = input;
     const track = input.getVideoTracks()[0];
     track.onended = () => {
-      if (session === id) shutdown('La cámara se desconectó. Vuelve a activarla.');
+      if (session === id) shutdown(tr('La cámara se desconectó. Vuelve a activarla.'));
     };
     await listCameras(track.getSettings().deviceId);
     if (session !== id) return;
-    state.textContent = 'Buscando el torso…';
+    state.textContent = tr('Buscando el torso…');
     await capture(id, track);
   } catch (error) {
-    if (id === session) shutdown('Comprueba el permiso, la cámara y WebView2. ' + error.message);
+    if (id === session) shutdown(tr('Comprueba el permiso, la cámara y WebView2. ') + error.message);
   }
 };
 
@@ -226,14 +232,14 @@ center.onclick = () => {
   center.disabled = true;
   pendingCenter = {deadline:performance.now()+5000, distance:distance.valueAsNumber/100, torso:torsoLength.valueAsNumber/100};
 };
-stop.onclick = () => shutdown('Cámara detenida.');
+stop.onclick = () => shutdown(tr('Cámara detenida.'));
 if (bridge && location.origin === 'https://auravr.local') {
   bridge.addEventListener('message', ({data}) => {
-    if (data === 'busy') position.textContent = 'Detén el seguimiento de OpenVINS en Android para usar la webcam.';
-    else position.textContent = data === 'active' ? 'Centrado' : data;
+    if (data === 'busy') position.textContent = tr('Detén el seguimiento de OpenVINS en Android para usar la webcam.');
+    else position.textContent = data === 'active' ? tr('Centrado') : data;
   });
   listCameras(rememberSetup()).catch(() => {});
 } else {
   start.disabled = true;
-  state.textContent = 'Abre este panel desde AuraVR para Windows.';
+  state.textContent = tr('Abre este panel desde AuraVR para Windows.');
 }

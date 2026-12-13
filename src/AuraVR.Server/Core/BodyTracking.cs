@@ -22,12 +22,13 @@ internal sealed class BodyTracking
     private double _last = double.NegativeInfinity;
     private double _lastStep = double.NegativeInfinity;
     private bool _recovering;
+    private double _profileAt = double.NegativeInfinity;
 
     public Vector3 Offset { get; private set; }
     internal float TorsoLength => _torsoLength;
     internal Quaternion Axes => _roomToTracking;
     // The driver starts the eyes at 1.65 m. Approximate the shoulder line 20 cm below.
-    internal Vector3 Shoulders => new Vector3(0, 1.45f, 0) + Vector3.Transform(Offset, _roomToTracking);
+    internal Vector3 Shoulders => new Vector3(0, 1.45f, 0) + Vector3.Transform(_displayed, _roomToTracking);
     public bool Tracking(double now) => now - _last <= 250 && _recent.Count == 3;
 
     public BodyTracking(TorsoFrame reference, float distance, float torsoLength)
@@ -45,6 +46,32 @@ internal sealed class BodyTracking
         return new Vector3(frame.Right, frame.Up, _focalLength) * metersPerUnit;
     }
 
+    internal void ObserveFacing(BodyPoint[] points, double time)
+    {
+        if (points.Length != 33) return;
+        // Decide from the torso, never from the wrists. A headset can obscure the
+        // face and make the pose model reverse both pairs of landmark labels.
+        var shoulders = points[12].Room - points[11].Room;
+        var hips = points[24].Room - points[23].Room;
+        if (shoulders.LengthSquared() < .01f || hips.LengthSquared() < .003f) return;
+        _profileAt = Math.Abs(shoulders.Z) > Math.Abs(shoulders.X) &&
+                     Math.Abs(hips.Z) > Math.Abs(hips.X) ? time : double.NegativeInfinity;
+    }
+
+    internal void RecenterFromViewer(Quaternion? previousRotation, double now)
+    {
+        // The normal recenter gesture is performed facing the laptop. Make
+        // that a new, absolute reference even if the phone started sideways.
+        // Retain the room transform for an intentional side-on recenter.
+        Recenter(now - _profileAt < 250 ? previousRotation : null);
+    }
+
+    internal void ResetAxes()
+    {
+        _roomToTracking = Quaternion.Identity;
+        _profileAt = double.NegativeInfinity;
+    }
+
     public void Recenter(Quaternion? previousRotation = null)
     {
         if (previousRotation is Quaternion rotation)
@@ -54,6 +81,7 @@ internal sealed class BodyTracking
                 _roomToTracking = Quaternion.Normalize(
                     Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.Atan2(forward.X, -forward.Z)) * _roomToTracking);
         }
+        else ResetAxes();
         _origin += Offset;
         _filtered = _origin;
         _displayed = Offset = Vector3.Zero;
@@ -140,11 +168,13 @@ public partial class WebStreamingServer
             if (_body == null) return;
             double time = TrackingNowMs - ageMs;
             _body.Observe(frame, time);
+            if (points != null) _body.ObserveFacing(points, time);
             if (points == null || !_running || !_body.Tracking(TrackingNowMs) ||
                 _lastBrowserGyro == null || TrackingNowMs - _lastBrowserGyroMs > 350) return;
             _bodyPublisher ??= new BodyPublisher();
             int reserved = phoneHandsOnly ? 3 : _cameraHands.ReservedHands(TrackingNowMs);
-            _bodyPublisher.Publish(points, _body.Shoulders, _body.Axes, _body.TorsoLength, time, reserved);
+            _bodyPublisher.Publish(points, _body.Shoulders, _body.Axes, _body.TorsoLength, time, reserved,
+                _lastBrowserGyro.Value.Rotation);
         }
     }
 
@@ -154,17 +184,17 @@ public partial class WebStreamingServer
         {
             lock (_trackingLock)
             {
-                if (_body == null) return "Sin centrar";
-                if (!_body.Tracking(TrackingNowMs)) return "Sin posición · busca hombros y caderas";
+                if (_body == null) return UiText.T("Sin centrar");
+                if (!_body.Tracking(TrackingNowMs)) return UiText.T("Sin posición · busca hombros y caderas");
                 var p = _body.Offset * 100;
                 var mode = _running && _lastBrowserGyro.HasValue && TrackingNowMs - _lastBrowserGyroMs < 350
-                    ? "Visor conectado" : "Prueba local";
+                    ? UiText.T("Visor conectado") : UiText.T("Prueba local");
                 var now = TrackingNowMs;
                 int phone = now - _cameraHands.PublishedAtMs < 420 ? _cameraHands.PublishedMask : 0;
                 int pc = _bodyPublisher is { } publisher && now - publisher.PublishedAtMs < 300 ? publisher.WristMask : 0;
-                string Source(int bit) => (phone & bit) != 0 ? "móvil" : (pc & bit) != 0 ? "PC" : "—";
+                string Source(int bit) => (phone & bit) != 0 ? UiText.T("móvil") : (pc & bit) != 0 ? "PC" : "—";
                 return $"{mode} · X {(int)MathF.Round(p.X)}   Y {(int)MathF.Round(p.Y)}   Z {(int)MathF.Round(p.Z)} cm" +
-                    $" · Izq. {Source(1)} · Der. {Source(2)}";
+                    $" · {UiText.T("Izq.")} {Source(1)} · {UiText.T("Der.")} {Source(2)}";
             }
         }
     }

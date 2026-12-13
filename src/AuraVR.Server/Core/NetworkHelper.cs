@@ -70,8 +70,10 @@ public static class NetworkHelper
     }
 
     public static X509Certificate2 GetOrCreateTlsCertificate(IEnumerable<string> ips)
+        => GetOrCreateTlsCertificate(ips, Path.GetDirectoryName(GetCertCerPath())!);
+
+    internal static X509Certificate2 GetOrCreateTlsCertificate(IEnumerable<string> ips, string dir)
     {
-        var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AuraVR");
         Directory.CreateDirectory(dir);
         var pfxPath = Path.Combine(dir, "auravr_tls.pfx");
         var cerPath = Path.Combine(dir, "auravr_tls.cer");
@@ -81,10 +83,12 @@ public static class NetworkHelper
             try
             {
                 var cached = X509CertificateLoader.LoadPkcs12FromFile(pfxPath, "auravr");
-                if (cached.HasPrivateKey && cached.NotAfter > DateTime.Now.AddDays(7) &&
+                if (cached.HasPrivateKey && cached.NotBefore <= DateTime.Now && cached.NotAfter > DateTime.Now.AddDays(7) &&
                     hosts.All(host => cached.MatchesHostname(host, allowWildcards: false, allowCommonName: false)))
                 {
-                    if (!File.Exists(cerPath)) File.WriteAllBytes(cerPath, cached.Export(X509ContentType.Cert));
+                    // Repair a stale public copy without rotating a valid QR fingerprint.
+                    if (!File.Exists(cerPath) || !cached.RawDataMemory.Span.SequenceEqual(File.ReadAllBytes(cerPath)))
+                        File.WriteAllBytes(cerPath, cached.RawData);
                     return cached;
                 }
                 cached.Dispose();
@@ -164,7 +168,7 @@ public static class NetworkHelper
         }
 
         if (adbExe == null)
-            return (false, "ADB no detectado. Usa 'Anclaje USB (USB Tethering)' en tu móvil o instala Platform-Tools.");
+            return (false, UiText.T("ADB no detectado. Usa 'Anclaje USB (USB Tethering)' en tu móvil o instala Platform-Tools."));
 
         try
         {
@@ -183,16 +187,16 @@ public static class NetworkHelper
                 if (!p.WaitForExit(5000))
                 {
                     p.Kill();
-                    return (-1, "ADB tardó demasiado en responder.");
+                    return (-1, UiText.T("ADB tardó demasiado en responder."));
                 }
                 return (p.ExitCode, (output.GetAwaiter().GetResult() + error.GetAwaiter().GetResult()).Trim());
             }
 
             var http = RunAdb(httpPort);
-            if (http.exit != 0) return (false, $"ADB: {http.output}. Autoriza la depuración USB en el móvil.");
+            if (http.exit != 0) return (false, $"ADB: {http.output}. {UiText.T("Autoriza la depuración USB en el móvil.")}");
             RunAdb(httpsPort);
 
-            return (true, $"Túnel USB activo. Abre http://localhost:{httpPort} en el navegador del teléfono.");
+            return (true, $"{UiText.T("Túnel USB activo. Abre el enlace en el navegador del teléfono.")} http://localhost:{httpPort}");
         }
         catch (Exception ex)
         {

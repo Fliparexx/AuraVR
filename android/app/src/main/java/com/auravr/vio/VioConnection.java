@@ -54,7 +54,7 @@ final class VioConnection {
         } catch (IllegalArgumentException | java.io.UnsupportedEncodingException ignored) {
             // Present the same message for malformed and unsupported links.
         }
-        throw new IllegalArgumentException("Inicia el servidor en Windows y escanea su QR actual, o pega el enlace completo de «Copiar URL».");
+        throw new IllegalArgumentException(I18n.t("Inicia el servidor en Windows y escanea su QR actual, o pega el enlace completo de «Copiar URL»."));
     }
 
     private static VioConnection wireless(String server, String key, String pin) {
@@ -99,19 +99,19 @@ final class VioConnection {
             expected[index] = (byte)Integer.parseInt(pin.substring(2 * index, 2 * index + 2), 16);
         X509TrustManager trust = new X509TrustManager() {
             @Override public void checkClientTrusted(X509Certificate[] chain, String authType) throws CertificateException {
-                throw new CertificateException("AuraVR espera un certificado del servidor.");
+                throw new CertificateException(I18n.t("AuraVR espera un certificado del servidor."));
             }
 
             @Override public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
-                if (chain == null || chain.length == 0) throw new CertificateException("Windows no envió un certificado.");
+                if (chain == null || chain.length == 0) throw new CertificateException(I18n.t("Windows no envió un certificado."));
                 chain[0].checkValidity();
                 try {
                     byte[] actual = MessageDigest.getInstance("SHA-256").digest(chain[0].getEncoded());
                     if (MessageDigest.isEqual(expected, actual)) return;
                 } catch (GeneralSecurityException error) {
-                    throw new CertificateException("No se pudo comprobar el certificado de AuraVR.", error);
+                    throw new CertificateException(I18n.t("No se pudo comprobar el certificado de AuraVR."), error);
                 }
-                throw new CertificateException("El certificado cambió. Escanea un QR nuevo en la PC.");
+                throw new CertificateException(I18n.t("El certificado cambió. Escanea un QR nuevo en la PC."));
             }
 
             @Override public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }

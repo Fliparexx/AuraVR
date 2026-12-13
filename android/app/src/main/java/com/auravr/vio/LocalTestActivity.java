@@ -28,6 +28,7 @@ public final class LocalTestActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.local_tracking_test);
+        I18n.translateLabels(findViewById(android.R.id.content));
         reading = findViewById(R.id.testReading);
         feedback = findViewById(R.id.testFeedback);
         start = findViewById(R.id.testStart);
@@ -38,8 +39,8 @@ public final class LocalTestActivity extends Activity {
         start.setOnClickListener(v -> begin());
         zero.setOnClickListener(v -> {
             var data = TrackingService.localDiagnostic;
-            feedback.setText(data != null && data.zero() ? "Origen guardado. Desliza el móvil 30 cm."
-                : "Espera a que vuelva una posición válida para poner a cero.");
+            feedback.setText(data != null && data.zero() ? I18n.t("Origen guardado. Desliza el móvil 30 cm.")
+                : I18n.t("Espera a que vuelva una posición válida para poner a cero."));
         });
         stop.setOnClickListener(v -> finishTest());
         save.setOnClickListener(v -> {
@@ -47,14 +48,14 @@ public final class LocalTestActivity extends Activity {
                 startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType("text/plain").putExtra(Intent.EXTRA_LOCAL_ONLY, true)
                     .putExtra(Intent.EXTRA_TITLE, "AuraVR-prueba-6DoF.txt"), SAVE);
-            } catch (RuntimeException error) { feedback.setText("Android no pudo abrir el selector de archivos."); }
+            } catch (RuntimeException error) { feedback.setText(I18n.t("Android no pudo abrir el selector de archivos.")); }
         });
         findViewById(R.id.testBack).setOnClickListener(v -> finish());
     }
 
     private void begin() {
         if (TrackingService.trackingActive || TrackingService.calibrating) {
-            feedback.setText("La cámara está en uso. Termina la otra sesión antes de empezar.");
+            feedback.setText(I18n.t("La cámara está en uso. Termina la otra sesión antes de empezar."));
             return;
         }
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
@@ -67,31 +68,31 @@ public final class LocalTestActivity extends Activity {
             requestedAt = SystemClock.uptimeMillis();
             feedback.setText("");
             update();
-        } catch (RuntimeException error) { feedback.setText("No se pudo iniciar la prueba. " + error.getMessage()); }
+        } catch (RuntimeException error) { feedback.setText(I18n.t("No se pudo iniciar la prueba. ") + error.getMessage()); }
     }
 
     private void finishTest() {
         if (!stopping && (requestedAt != 0 || TrackingService.diagnosing)) {
             startService(new Intent(this, TrackingService.class).setAction(TrackingService.ACTION_FINISH_DIAGNOSIS));
             stopping = true;
-            feedback.setText("Terminando la prueba…");
+            feedback.setText(I18n.t("Terminando la prueba…"));
         }
     }
 
     @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(request, permissions, results);
         if (request == CAMERA && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) begin();
-        else if (request == CAMERA) feedback.setText("Permite el acceso a la cámara para medir la posición.");
+        else if (request == CAMERA) feedback.setText(I18n.t("Permite el acceso a la cámara para medir la posición."));
     }
 
     private void update() {
         boolean active = TrackingService.diagnosing;
         if (active || SystemClock.uptimeMillis() - requestedAt > 2500) requestedAt = 0;
         boolean busy = active || requestedAt != 0;
-        if (!busy && stopping) { stopping = false; feedback.setText("Prueba terminada."); }
+        if (!busy && stopping) { stopping = false; feedback.setText(I18n.t("Prueba terminada.")); }
         var data = TrackingService.localDiagnostic;
-        reading.setText(requestedAt != 0 ? "Iniciando cámara y sensores…" :
-            data != null ? data.summary() : active ? TrackingService.status : "Lista para iniciar.");
+        reading.setText(requestedAt != 0 ? I18n.t("Iniciando cámara y sensores…") :
+            data != null ? data.summary() : active ? TrackingService.status : I18n.t("Lista para iniciar."));
         start.setEnabled(!busy && !exporting);
         stop.setEnabled(busy && !stopping);
         zero.setEnabled(active && !stopping && data != null && data.canZero());
@@ -115,7 +116,7 @@ public final class LocalTestActivity extends Activity {
         if (request != SAVE || result != RESULT_OK || intent == null || intent.getData() == null) return;
         Uri destination = intent.getData();
         var data = TrackingService.localDiagnostic;
-        if (data == null) { feedback.setText("Android cerró la sesión. Inicia una prueba nueva."); return; }
+        if (data == null) { feedback.setText(I18n.t("Android cerró la sesión. Inicia una prueba nueva.")); return; }
         exporting = true;
         update();
         new Thread(() -> {
@@ -123,8 +124,8 @@ public final class LocalTestActivity extends Activity {
             try (OutputStream stream = getContentResolver().openOutputStream(destination, "wt")) {
                 if (stream == null) throw new IOException();
                 stream.write(data.report().getBytes(StandardCharsets.UTF_8));
-                resultText = "Informe guardado.";
-            } catch (IOException | RuntimeException error) { resultText = "No se pudo guardar el informe. Puedes reintentarlo."; }
+                resultText = I18n.t("Informe guardado.");
+            } catch (IOException | RuntimeException error) { resultText = I18n.t("No se pudo guardar el informe. Puedes reintentarlo."); }
             String message = resultText;
             main.post(() -> { exporting = false; if (!isDestroyed()) { feedback.setText(message); update(); } });
         }, "AuraVR-DiagnosticExport").start();

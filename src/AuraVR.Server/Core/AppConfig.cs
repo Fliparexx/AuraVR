@@ -25,7 +25,7 @@ public class ResolutionPreset
     public int Width { get; set; }
     public int Height { get; set; }
     public bool IsCustom { get; set; }
-    public override string ToString() => Name;
+    public override string ToString() => UiText.T(Name);
 }
 
 public class LensProfile
@@ -40,11 +40,12 @@ public class LensProfile
     public float ScreenToLensMm { get; set; }
     public float TrayToLensMm { get; set; }
     public float FieldOfViewDegrees { get; set; }
-    public override string ToString() => Name;
+    public override string ToString() => UiText.T(Name);
 }
 
 public class AppConfig
 {
+    public string? Language { get; set; }
     public const int MinTargetFps = 15;
     public const int MaxTargetFps = 165;
     public const int MaxBitrateMbps = 250;

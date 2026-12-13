@@ -21,6 +21,26 @@ export function projectTorso(points, world, aspect) {
   return {Right:(.5 - shoulderX) * aspect, Up:.5 - shoulderY, Scale:scale};
 }
 
+// The preview is mirrored by CSS only. Use the same unmirrored image points
+// for the arms, in the model's units, before Windows converts to room axes.
+export function projectArms(body, points, aspect, frame, focal) {
+  if (!(focal > 0 && frame?.Scale > 0) || body.length !== 33) return;
+  const midpoint = (i, key) => (body[i][key] + body[i+1][key]) / 2;
+  const length = Math.hypot(...['X','Y','Z'].map(k => midpoint(11,k) - midpoint(23,k)));
+  if (!(length >= .23 && length <= .90)) return;
+  const units = length / frame.Scale;
+  const centerX = midpoint(11,'X'), centerY = midpoint(11,'Y'), centerZ = midpoint(11,'Z');
+  for (const i of [13,14,15,16]) {
+    if (!body[i].Visible) continue;
+    // Account for foreshortening when a hand moves towards the lens. The
+    // single camera still estimates depth, but X and Y follow the preview.
+    const atJoint = units + (body[i].Z - centerZ) / focal;
+    if (!(atJoint > 0)) continue;
+    body[i].X = centerX + frame.Right * units + (points[i].x - .5) * aspect * atJoint;
+    body[i].Y = centerY + frame.Up * units + (points[i].y - .5) * atJoint;
+  }
+}
+
 export function stableReference(samples) {
   if (samples.length < 10) return null;
   const result = {};

@@ -65,6 +65,65 @@ public class LimbTrackingTests
     }
 
     [Fact]
+    public void RecenterFacingWebcamClearsOldYawAndKeepsWideArmsLateral()
+    {
+        var body = new BodyTracking(new TorsoFrame(0, 0, .25f), 2, .5f);
+        var turn = Quaternion.CreateFromAxisAngle(Vector3.UnitY, -MathF.PI / 2);
+        body.Recenter(turn);
+        var points = Standing();
+        for (int side = 0; side < 2; side++)
+        {
+            float sign = side == 0 ? 1 : -1;
+            points[13+side] = new(.44f*sign, -.5f, 0, true);
+            points[15+side] = new(.70f*sign, -.5f, -.1f, true);
+        }
+        body.ObserveFacing(points, 1000);
+        body.RecenterFromViewer(turn, 1050);
+        body.RecenterFromViewer(Quaternion.Identity, 1100);
+        var result = new LimbTracking().Update(points, body.Shoulders, body.Axes, .5f, 1200, Quaternion.Identity);
+        Assert.Equal(-.70f, result[0].Position.X, 4);
+        Assert.Equal(.70f, result[1].Position.X, 4);
+        Assert.Equal(-.1f, result[1].Position.Z, 4);
+    }
+
+    [Fact]
+    public void ReversedTorsoLabelsAreCorrectedWithoutUncrossingRealArms()
+    {
+        var tracker = new LimbTracking();
+        var points = Standing();
+        points[15] = new(.25f,-.65f,-.24f,true);
+        var first = tracker.Update(points, Vector3.Zero, Quaternion.Identity, .5f, 1000, Quaternion.Identity).ToArray();
+        foreach (var index in new[]{11,13,15,23,25,27,31})
+            (points[index],points[index+1]) = (points[index+1],points[index]);
+        var next = tracker.Update(points, Vector3.Zero, Quaternion.Identity, .5f, 1060, Quaternion.Identity);
+        for (int i=0; i<next.Length; i++) Assert.Equal(first[i].Position, next[i].Position);
+        points[16] = new(-.12f,-.5f,-.3f,true);
+        points[15] = new(.12f,-.5f,-.3f,true);
+        var crossed = tracker.Update(points, Vector3.Zero, Quaternion.Identity, .5f, 1270, Quaternion.Identity);
+        Assert.True(crossed[0].Position.X > 0 && crossed[1].Position.X < 0);
+    }
+
+    [Fact]
+    public void FullTurnKeepsLeftWristOnPlayersLeftEvenWhenFacingAway()
+    {
+        var tracker = new LimbTracking();
+        for (int degrees=0; degrees<=360; degrees+=10)
+        {
+            var yaw = Quaternion.CreateFromAxisAngle(Vector3.UnitY, degrees * MathF.PI / 180);
+            var points = Standing();
+            for (int i=0; i<points.Length; i++)
+            {
+                var p = Vector3.Transform(points[i].Room, yaw);
+                points[i] = new(-p.X,-p.Y,p.Z,points[i].Visible);
+            }
+            var result = tracker.Update(points, Vector3.Zero, Quaternion.Identity, .5f, 1000+degrees*6, yaw);
+            var right = Vector3.Transform(Vector3.UnitX, yaw);
+            Assert.True(Vector3.Dot(result[0].Position,right) < -.15f);
+            Assert.True(Vector3.Dot(result[1].Position,right) > .15f);
+        }
+    }
+
+    [Fact]
     public void NativeBodyLayoutAndRecenterMatchTheHeadSpace()
     {
         Assert.Equal(32, Marshal.SizeOf<BodyJoint>());

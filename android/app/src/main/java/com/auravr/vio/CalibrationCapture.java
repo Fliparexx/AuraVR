@@ -119,7 +119,7 @@ final class CalibrationCapture {
                     ZipEntry entry = new ZipEntry(String.format(Locale.ROOT, "frames/%06d.jpg", id));
                     zip.putNextEntry(entry);
                     System.arraycopy(luma, 0, nv21, 0, luma.length);
-                    if (!jpegSource.compressToJpeg(imageArea, 96, zip)) throw new IOException("No se pudo comprimir un fotograma.");
+                    if (!jpegSource.compressToJpeg(imageArea, 96, zip)) throw new IOException(I18n.t("No se pudo comprimir un fotograma."));
                     zip.closeEntry();
                     frames.append(metadata);
                 } catch (IOException | RuntimeException problem) {
@@ -163,7 +163,7 @@ final class CalibrationCapture {
                 try (ZipOutputStream output = zip) {
                     if (keep && message == null) {
                         if (accepted < 15 || lastFrame >= Math.min(lastAccel, lastGyro))
-                            throw new IOException("La grabación no contiene suficientes fotogramas cubiertos por ambos sensores.");
+                            throw new IOException(I18n.t("La grabación no contiene suficientes fotogramas cubiertos por ambos sensores."));
                         session.put("frameCount", accepted);
                         session.put("droppedFrames", dropped);
                         session.put("firstFrameNs", firstFrame);
@@ -176,7 +176,7 @@ final class CalibrationCapture {
                 if (keep && message == null)
                     Files.move(partial.toPath(), archive.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             } catch (Exception problem) {
-                message = problem.getMessage() == null ? "No se pudo guardar el ZIP." : problem.getMessage();
+                message = problem.getMessage() == null ? I18n.t("No se pudo guardar el ZIP.") : problem.getMessage();
             } finally {
                 if (partial.isFile()) partial.delete();
                 thread.quitSafely();
@@ -194,7 +194,7 @@ final class CalibrationCapture {
 
     private void fail(Exception problem) {
         if (error != null) return;
-        error = problem.getMessage() == null ? "No se pudo escribir la captura." : problem.getMessage();
+        error = problem.getMessage() == null ? I18n.t("No se pudo escribir la captura.") : problem.getMessage();
         captureHandler.post(() -> failed.accept(error));
     }
 }

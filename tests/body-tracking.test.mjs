@@ -1,6 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {projectTorso, stableReference} from '../src/AuraVR.Server/wwwroot/body/torso.mjs';
+import {projectTorso, projectArms, stableReference} from '../src/AuraVR.Server/wwwroot/body/torso.mjs';
+
+test('webcam arm rays match the preview even when the model places wrists across the chest', () => {
+  const body = Array.from({length:33}, () => ({X:0,Y:0,Z:0,Visible:true}));
+  body[23].Y = body[24].Y = .5;
+  const points = Array.from({length:33}, () => ({x:.5,y:.5}));
+  const frame = {Right:.10, Up:.05, Scale:.25};
+  // Shoulder midpoint is at (-.20,-.10) in camera space, two metres away.
+  body[15].X = -.3;
+  body[15].Z = -.4;
+  points[15] = {x:.5+.30/1.6/2, y:.5-.40/1.6};
+  points[16] = {x:.5-.70/2/2, y:.5+.20/2};
+  projectArms(body, points, 2, frame, 1);
+  assert.ok(Math.abs(body[15].X - .5) < 1e-6);
+  assert.ok(Math.abs(body[15].Y + .3) < 1e-6);
+  assert.equal(body[15].Z, -.4);
+  assert.ok(Math.abs(body[16].X + .5) < 1e-6);
+  assert.ok(Math.abs(body[16].Y - .3) < 1e-6);
+});
 
 test('a projected turn through both profiles and the back preserves torso scale', () => {
   for (let yaw = 0; yaw <= 360; yaw += 5) {

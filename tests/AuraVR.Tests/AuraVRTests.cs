@@ -1,9 +1,13 @@
 using System;
 using System.Buffers.Binary;
 using System.IO;
+using System.IO.Pipes;
 using System.Linq;
 using System.Net.Http;
+using System.Net.Security;
 using System.Net.WebSockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -12,6 +16,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Media.Imaging;
 using AuraVR.Server.Core;
+using Microsoft.AspNetCore.Hosting;
 using Xunit;
 
 namespace AuraVR.Tests;
@@ -353,15 +358,76 @@ public class AuraVRTests
     }
 
     [Fact]
+    public void CachedCertificateRepairsStaleDownloadWithoutChangingThePin()
+    {
+        var folder = Directory.CreateTempSubdirectory("auravr-cert-");
+        try
+        {
+            var ips = new[] { "192.0.2.50" };
+            var download = Path.Combine(folder.FullName, "auravr_tls.cer");
+            using var first = NetworkHelper.GetOrCreateTlsCertificate(ips, folder.FullName);
+            File.WriteAllBytes(download, new byte[] { 0, 1, 2 });
+            using var reused = NetworkHelper.GetOrCreateTlsCertificate(ips, folder.FullName);
+            Assert.Equal(first.RawData, reused.RawData);
+            Assert.Equal(reused.RawData, File.ReadAllBytes(download));
+            Assert.True(reused.MatchesHostname(ips[0]));
+            using var changed = NetworkHelper.GetOrCreateTlsCertificate(new[] { "192.0.2.51" }, folder.FullName);
+            Assert.False(MatchesQrPin(changed, first.GetCertHashString(HashAlgorithmName.SHA256)));
+            Assert.Equal(changed.RawData, File.ReadAllBytes(download));
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
+    private static bool MatchesQrPin(X509Certificate? certificate, string pin) =>
+        certificate is X509Certificate2 leaf && leaf.NotBefore <= DateTime.Now && leaf.NotAfter > DateTime.Now &&
+        string.Equals(pin, leaf.GetCertHashString(HashAlgorithmName.SHA256), StringComparison.OrdinalIgnoreCase);
+
+    private static SocketsHttpHandler QrTransport(string pin, string? pipeName)
+    {
+        var handler = new SocketsHttpHandler
+        {
+            UseProxy = false,
+            AllowAutoRedirect = false,
+            SslOptions = new SslClientAuthenticationOptions
+            {
+                // A self-signed leaf is expected. Require the exact QR pin, validity and hostname.
+                RemoteCertificateValidationCallback = (_, cert, _, errors) =>
+                    (errors & ~SslPolicyErrors.RemoteCertificateChainErrors) == 0 && MatchesQrPin(cert, pin)
+            }
+        };
+        if (pipeName == null) return handler;
+
+        // Carry actual HTTPS and WSS over a private local pipe. System HTTPS inspection
+        // can substitute a different certificate on TCP, even on the loopback interface.
+        handler.ConnectCallback = async (_, token) =>
+        {
+            var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+            try
+            {
+                await pipe.ConnectAsync(token);
+                return pipe;
+            }
+            catch { pipe.Dispose(); throw; }
+        };
+        return handler;
+    }
+
+    [Fact]
     public async Task AppQrAuthenticatesInfoAndExchangesControlsOverPinnedWebSocket()
     {
         var cfg = new AppConfig { SourceMode = CaptureSourceMode.Desktop, TargetWidth = 1280,
             TargetHeight = 720, TargetFps = 30, StreamAudio = false, HttpPort = 18083, HttpsPort = 18446 };
         using var server = new WebStreamingServer(cfg);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
-        await server.StartAsync();
+        // Opt into testing this machine's actual LAN path with AURAVR_TEST_QR_LAN=1.
+        var pipeName = Environment.GetEnvironmentVariable("AURAVR_TEST_QR_LAN") == "1"
+            ? null : $"auravr-qr-{Guid.NewGuid():N}";
+        var folder = pipeName == null ? null : Directory.CreateTempSubdirectory("auravr-qr-");
         try
         {
+            if (pipeName == null) await server.StartAsync();
+            else await server.StartAsync((host, useTls) => host.UseNamedPipes(config => config.CurrentUserOnly = true)
+                .ConfigureKestrel(k => k.ListenNamedPipe(pipeName, useTls)), folder!.FullName);
             var host = NetworkHelper.GetLocalNetworkOptions().Select(item => item.Ip)
                 .FirstOrDefault(ip => !System.Net.IPAddress.IsLoopback(System.Net.IPAddress.Parse(ip)));
             var advertised = $"https://{host ?? "192.0.2.50"}:{cfg.HttpsPort}";
@@ -373,21 +439,28 @@ public class AuraVRTests
             var key = fields["key"]!;
             var pin = fields["pin"]!;
             Assert.Equal($"#vio={key}.{pin}", new Uri(server.BuildViewerPairingUrl(advertised)).Fragment);
-            var origin = $"https://{host ?? "127.0.0.1"}:{cfg.HttpsPort}";
-            bool Pinned(System.Security.Cryptography.X509Certificates.X509Certificate? cert) =>
-                string.Equals(pin, cert?.GetCertHashString(System.Security.Cryptography.HashAlgorithmName.SHA256), StringComparison.OrdinalIgnoreCase);
-            using var client = new HttpClient(new HttpClientHandler {
-                UseProxy = false,
-                ServerCertificateCustomValidationCallback = (_, cert, _, _) => Pinned(cert)
-            });
+            var origin = host == null ? $"https://127.0.0.1:{cfg.HttpsPort}" : fields["server"]!;
+            using var client = new HttpClient(QrTransport(pin, pipeName));
+            using var download = await client.GetAsync(origin + "/cert/auravr.cer", timeout.Token);
+            download.EnsureSuccessStatusCode();
+            Assert.True(download.Headers.CacheControl?.NoStore);
+            var der = await download.Content.ReadAsByteArrayAsync(timeout.Token);
+            Assert.Equal(pin, Convert.ToHexStringLower(SHA256.HashData(der)));
+            using var leaf = X509CertificateLoader.LoadCertificate(der);
+            Assert.True(leaf.MatchesHostname(new Uri(origin).Host));
+            Assert.False(leaf.HasPrivateKey);
+            using var wrongPin = new HttpClient(QrTransport(new string('0', 64), pipeName));
+            var rejected = await Assert.ThrowsAsync<HttpRequestException>(() =>
+                wrongPin.GetAsync(origin + "/api/info", timeout.Token));
+            Assert.Equal(HttpRequestError.SecureConnectionError, rejected.HttpRequestError);
             client.DefaultRequestHeaders.Authorization = new("Bearer", new string('0', 64));
             using var stale = await client.GetAsync(origin + "/api/info", timeout.Token);
             Assert.Equal(System.Net.HttpStatusCode.Forbidden, stale.StatusCode);
             client.DefaultRequestHeaders.Authorization = new("Bearer", key);
             Assert.Contains("\"width\":1280", await client.GetStringAsync(origin + "/api/info", timeout.Token));
             using var socket = new ClientWebSocket();
-            socket.Options.RemoteCertificateValidationCallback = (_, cert, _, _) => Pinned(cert);
-            await socket.ConnectAsync(new UriBuilder(origin) { Scheme = "wss", Path = "/ws" }.Uri, timeout.Token);
+            using var transport = new HttpMessageInvoker(QrTransport(pin, pipeName));
+            await socket.ConnectAsync(new UriBuilder(origin) { Scheme = "wss", Path = "/ws" }.Uri, transport, timeout.Token);
             var caps = JsonSerializer.SerializeToUtf8Bytes(new { type = "caps", webcodecs = true, vioKey = key });
             await socket.SendAsync(caps, WebSocketMessageType.Text, true, timeout.Token);
             await socket.SendAsync(Encoding.UTF8.GetBytes("""{"type":"ping","t":71}"""), WebSocketMessageType.Text, true, timeout.Token);
@@ -400,7 +473,11 @@ public class AuraVRTests
                     Encoding.UTF8.GetString(buffer, 0, msg.Count).Contains("\"pong\"")) break;
             }
         }
-        finally { await server.StopAsync(); }
+        finally
+        {
+            await server.StopAsync();
+            folder?.Delete(recursive: true);
+        }
     }
 
     [Theory]

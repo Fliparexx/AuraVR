@@ -15,8 +15,8 @@ android {
         applicationId 'com.auravr.vio'
         minSdk 28
         targetSdk 34
-        versionCode 10
-        versionName '0.4.3'
+        versionCode 11
+        versionName '0.4.7'
         ndk { abiFilters 'arm64-v8a' }
         externalNativeBuild {
             cmake {
@@ -46,7 +46,7 @@ dependencies {
 
 // Use the same viewer on Android and Windows, including with older paired servers.
 def viewerAssets = tasks.register('copyViewerAssets', Sync) {
-    from('../../src/AuraVR.Server/wwwroot') { include '*.html', '*.js', '*.mjs', '*.css', 'manifest.json', 'hand-model/**' }
+    from('../../src/AuraVR.Server/wwwroot') { include '*.html', '*.js', '*.mjs', '*.css', 'manifest.json', 'hand-model/**', 'i18n/*.json' }
     from('../../third_party/MediaPipe-LICENSE.txt')
     into(layout.buildDirectory.dir('generated/auravrAssets/viewer'))
     doFirst {

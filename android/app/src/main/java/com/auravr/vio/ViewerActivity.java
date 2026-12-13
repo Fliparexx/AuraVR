@@ -98,8 +98,8 @@ public final class ViewerActivity extends Activity {
         LinearLayout actions = new LinearLayout(this);
         actions.setGravity(Gravity.CENTER);
         messagePanel.addView(actions);
-        retry = addButton(actions, "Reintentar", this::connect);
-        addButton(actions, "Volver", this::finish);
+        retry = addButton(actions, I18n.t("Reintentar"), this::connect);
+        addButton(actions, I18n.t("Volver"), this::finish);
     }
 
     private Button addButton(LinearLayout parent, String text, Runnable action) {
@@ -120,7 +120,7 @@ public final class ViewerActivity extends Activity {
         }
         failed = false;
         messagePanel.setVisibility(View.VISIBLE);
-        message.setText(connection.wireless() ? "Conectando con AuraVR por Wi-Fi…" : "Conectando con AuraVR por USB…");
+        message.setText(connection.wireless() ? I18n.t("Conectando con AuraVR por Wi-Fi…") : I18n.t("Conectando con AuraVR por USB…"));
         progress.setVisibility(View.VISIBLE);
         retry.setVisibility(View.GONE);
         try {
@@ -130,8 +130,8 @@ public final class ViewerActivity extends Activity {
             probe.timeout().timeout(6, TimeUnit.SECONDS);
             probe.enqueue(new Callback() {
                 @Override public void onFailure(Call call, IOException error) {
-                    String detail = error instanceof SSLException ? "El certificado cambió. Vincula el QR actual de la PC." :
-                        "No se pudo abrir AuraVR. Comprueba que el servidor esté activo y que el teléfono esté conectado.";
+                    String detail = error instanceof SSLException ? I18n.t("El certificado cambió. Vincula el QR actual de la PC.") :
+                        I18n.t("No se pudo abrir AuraVR. Comprueba que el servidor esté activo y que el teléfono esté conectado.");
                     runOnUiThread(() -> { if (isCurrent(call)) showError(detail); });
                 }
 
@@ -142,27 +142,27 @@ public final class ViewerActivity extends Activity {
                         runOnUiThread(() -> {
                             if (!isCurrent(call)) return;
                             if (!usable) {
-                                showError(code == 403 ? "El enlace caducó. Vuelve y escanea el QR actual de la PC." :
-                                    "Esta dirección no respondió como un servidor AuraVR. Comprueba la red elegida en Windows.");
+                                showError(code == 403 ? I18n.t("El enlace caducó. Vuelve y escanea el QR actual de la PC.") :
+                                    I18n.t("Esta dirección no respondió como un servidor AuraVR. Comprueba la red elegida en Windows."));
                                 return;
                             }
                             try {
                                 if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
                                     !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_ARRAY_BUFFER)) {
-                                    showError("Actualiza Android System WebView desde Google Play y vuelve a abrir el visor.");
+                                    showError(I18n.t("Actualiza Android System WebView desde Google Play y vuelve a abrir el visor."));
                                     return;
                                 }
                                 if (viewer == null) createViewer();
-                                viewer.loadUrl(ViewerTransport.ORIGIN + "/?auravrViewer=1");
+                                viewer.loadUrl(ViewerTransport.ORIGIN + "/?auravrViewer=1&lang=" + I18n.language());
                             } catch (RuntimeException error) {
-                                showError("Actualiza Android System WebView desde Google Play y vuelve a abrir el visor.");
+                                showError(I18n.t("Actualiza Android System WebView desde Google Play y vuelve a abrir el visor."));
                             }
                         });
                     }
                 }
             });
         } catch (GeneralSecurityException error) {
-            showError("No se pudo comprobar el certificado de AuraVR.");
+            showError(I18n.t("No se pudo comprobar el certificado de AuraVR."));
         }
     }
 
@@ -238,11 +238,11 @@ public final class ViewerActivity extends Activity {
         }
 
         @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-            if (request.isForMainFrame() && !failed) showError("Se perdió la conexión con el visor de AuraVR.");
+            if (request.isForMainFrame() && !failed) showError(I18n.t("Se perdió la conexión con el visor de AuraVR."));
         }
 
         @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
-            if (request.isForMainFrame()) showError("El servidor no pudo abrir el visor. Código HTTP " + response.getStatusCode() + ".");
+            if (request.isForMainFrame()) showError(I18n.t("El servidor no pudo abrir el visor. Código HTTP ") + response.getStatusCode() + ".");
         }
 
         @Override public void onPageCommitVisible(WebView view, String url) {
@@ -255,7 +255,7 @@ public final class ViewerActivity extends Activity {
             root.removeView(view);
             view.destroy();
             viewer = null;
-            showError("Android WebView dejó de responder. Pulsa Reintentar.");
+            showError(I18n.t("Android WebView dejó de responder. Pulsa Reintentar."));
             return true;
         }
     }
@@ -372,7 +372,7 @@ public final class ViewerActivity extends Activity {
             if (out == null) throw new IOException();
             out.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         } catch (IOException | SecurityException e) {
-            android.widget.Toast.makeText(this, "No se pudo guardar el informe.", android.widget.Toast.LENGTH_LONG).show();
+            android.widget.Toast.makeText(this, I18n.t("No se pudo guardar el informe."), android.widget.Toast.LENGTH_LONG).show();
         }
     }
 

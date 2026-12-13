@@ -1,7 +1,9 @@
+import { localize, tr } from './i18n.mjs';
 import { readVioPairing } from './vio-pairing.mjs?v=2';
 import { AndroidViewerSocket } from './android-viewer-socket.mjs';
 import { HandTrial } from './hand-trial.mjs';
 
+await localize();
 (() => {
   const canvas = document.getElementById('vrCanvas');
   const overlay = document.getElementById('startOverlay');
@@ -67,13 +69,13 @@ import { HandTrial } from './hand-trial.mjs';
     vioPairingHelp.hidden = false;
     try {
       await navigator.clipboard.writeText(link);
-      vioPairingHelp.textContent = 'Enlace copiado. Pégalo en AuraVR VIO.';
+      vioPairingHelp.textContent = tr('Enlace copiado. Pégalo en AuraVR VIO.');
     } catch {
       vioLink.value = link;
       vioLink.hidden = false;
       vioLink.focus();
       vioLink.select();
-      vioPairingHelp.textContent = 'Selecciona y copia el enlace para pegarlo en AuraVR VIO.';
+      vioPairingHelp.textContent = tr('Selecciona y copia el enlace para pegarlo en AuraVR VIO.');
     }
   });
 
@@ -102,7 +104,7 @@ import { HandTrial } from './hand-trial.mjs';
     flipView.checked = preferences.flipView === true;
     swapHands.checked = preferences.swapHands === true;
     if (preferences.handLens?.startsWith('device:'))
-      handLens.add(new Option('Lente seleccionada anteriormente', preferences.handLens));
+      handLens.add(new Option(tr('Lente seleccionada anteriormente'), preferences.handLens));
     handLens.value = preferences.handLens;
     if (!handLens.value) handLens.value = 'auto';
     if (preferences.wideFov >= 60 && preferences.wideFov <= 150) wideFov.value = preferences.wideFov;
@@ -274,7 +276,7 @@ import { HandTrial } from './hand-trial.mjs';
   function initGl() {
     if (program) return;
     if (!gl) {
-      setupStatus.textContent = 'WebGL2 no disponible en este navegador.';
+      setupStatus.textContent = tr('WebGL2 no disponible en este navegador.');
       return;
     }
     const compile = (type, src) => {
@@ -349,7 +351,7 @@ import { HandTrial } from './hand-trial.mjs';
       gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
       renderFrame();
     }
-    viewerResolution.textContent = `Visor ${gl.drawingBufferWidth} × ${gl.drawingBufferHeight} px`;
+    viewerResolution.textContent = `${tr('Visor')} ${gl.drawingBufferWidth} × ${gl.drawingBufferHeight} px`;
   }
 
   function renderFrame(imageSource, width, height) {
@@ -732,10 +734,10 @@ import { HandTrial } from './hand-trial.mjs';
 
   function describeHand(hand, left) {
     if (!hand) return null;
-    const buttons = [[2, 'gatillo'], [4, 'agarre'], [8, left ? 'X' : 'A'], [16, left ? 'Y' : 'B'],
-      [32, 'joystick'], [64, 'clic del joystick'], [128, 'Menú'], [256, 'Sistema'], [512, 'reposapulgar']];
+    const buttons = [[2, tr('gatillo')], [4, tr('agarre')], [8, left ? 'X' : 'A'], [16, left ? 'Y' : 'B'],
+      [32, 'joystick'], [64, tr('clic del joystick')], [128, tr('Menú')], [256, tr('Sistema')], [512, tr('reposapulgar')]];
     const pressed = buttons.filter(([flag]) => hand.flags & flag).map(([, name]) => name);
-    return (left ? 'Izquierda' : 'Derecha') + ' · ' + (pressed.join(' + ') || 'visible');
+    return (left ? tr('Izquierda') : tr('Derecha')) + ' · ' + (pressed.join(' + ') || tr('visible'));
   }
 
   let lastHandPacket = -Infinity;
@@ -759,14 +761,14 @@ import { HandTrial } from './hand-trial.mjs';
     finally { fastToggle.disabled = false; }
   };
   const reportButton = document.getElementById("copyHandReport");
-  if (window.AuraHandReport) reportButton.textContent = "Guardar informe de manos";
+  if (window.AuraHandReport) reportButton.textContent = tr("Guardar informe de manos");
   reportButton.onclick = async () => {
     const report = [document.getElementById("handTrialStats").textContent,
-      "Búsqueda por brazos " + (armAssist.checked ? "activada" : "apagada") + " · " + document.getElementById("armStatus").textContent,
-      "OpenCV " + (palmToggle.checked ? "activado" : "apagado") + " · cámara compartida solicitada " + fastToggle.value + " FPS",
+      tr("Búsqueda por brazos ") + (armAssist.checked ? tr("activada") : tr("apagada")) + " · " + document.getElementById("armStatus").textContent,
+      "OpenCV " + (palmToggle.checked ? tr("activado") : tr("apagado")) + tr(" · cámara compartida solicitada ") + fastToggle.value + " FPS",
       ...trial.records].join("\n");
     if (window.AuraHandReport) { window.AuraHandReport.postMessage(report); return; }
-    try { await navigator.clipboard.writeText(report); trialHint.textContent = "Informe copiado."; }
+    try { await navigator.clipboard.writeText(report); trialHint.textContent = tr("Informe copiado."); }
     catch { document.getElementById("handTrialHint").textContent = report; }
   };
   palmToggle.onchange = async () => {
@@ -795,9 +797,9 @@ import { HandTrial } from './hand-trial.mjs';
       trial.observe(hands, now, now - (native ? nativeReceivedAt : capturedAt));
     }
     if (detectionOnly) {
-      const sides = hands.map((hand, index) => hand && (index ? 'derecha' : 'izquierda')).filter(Boolean);
-      handStatus.textContent = (sides.length ? 'Detectada: ' + sides.join(' y ') : 'Buscando manos') +
-        ' · esperando posición del visor.';
+      const sides = hands.map((hand, index) => hand && (index ? tr('derecha') : tr('izquierda'))).filter(Boolean);
+      handStatus.textContent = (sides.length ? tr('Detectada: ') + sides.join(' / ') : tr('Buscando manos')) +
+        tr(' · esperando posición del visor.');
       return;
     }
     const age = hands ? performance.now() - (native ? nativeReceivedAt : capturedAt) : 0;
@@ -817,10 +819,10 @@ import { HandTrial } from './hand-trial.mjs';
     ws.send(handPacket);
     lastHandPacket = performance.now();
     if (hands && !heartbeat) {
-      const label = hands[0] && hands[1] ? 'Manos · 2/2' : hands[0] ? 'Manos · Izq.' : hands[1] ? 'Manos · Der.' : 'Manos · 0/2';
+      const label = hands[0] && hands[1] ? tr('Manos') + ' · 2/2' : hands[0] ? tr('Manos · Izq.') : hands[1] ? tr('Manos · Der.') : tr('Manos') + ' · 0/2';
       if (btnHudHands.textContent !== label) btnHudHands.textContent = label;
       const status = hands.map((hand, index) => describeHand(hand, index === 0)).filter(Boolean).join('  /  ')
-        || 'Buscando las manos delante de la cámara…';
+        || tr('Buscando las manos delante de la cámara…');
       if (handStatus.textContent !== status) handStatus.textContent = status;
     }
   }
@@ -831,8 +833,8 @@ import { HandTrial } from './hand-trial.mjs';
     const allowed = cameraControllersAllowed && (!handCamera.useNative || vioHandsAvailable);
     btnHandControls.disabled = !allowed;
     btnHudHands.hidden = !allowed;
-    btnHandControls.textContent = active ? 'Desactivar mandos por cámara' : 'Activar mandos por cámara';
-    btnHudHands.textContent = active && state === 'loading' ? 'Cargando manos…' : 'Manos';
+    btnHandControls.textContent = active ? tr('Desactivar mandos por cámara') : tr('Activar mandos por cámara');
+    btnHudHands.textContent = active && state === 'loading' ? tr('Cargando manos…') : tr('Manos');
     for (const button of [btnHandControls, btnHudHands]) button.setAttribute('aria-pressed', String(active));
   }
 
@@ -842,9 +844,9 @@ import { HandTrial } from './hand-trial.mjs';
   }, (devices, message) => {
     const mode = handLens.value;
     while (handLens.options.length > 2) handLens.remove(2);
-    devices.forEach((d, i) => handLens.add(new Option('Manual · ' + (d.label || 'Cámara ' + (i + 1)), 'device:' + d.deviceId)));
+    devices.forEach((d, i) => handLens.add(new Option(tr('Manual · ') + (d.label || tr('Cámara ') + (i + 1)), 'device:' + d.deviceId)));
     if (mode.startsWith('device:') && !devices.some(d => 'device:' + d.deviceId === mode))
-      handLens.add(new Option('Lente guardada (no disponible)', mode));
+      handLens.add(new Option(tr('Lente guardada (no disponible)'), mode));
     handLens.value = mode;
     lensStatus.textContent = message;
   }, () => trial.frame(performance.now()));
@@ -859,7 +861,7 @@ import { HandTrial } from './hand-trial.mjs';
   handCamera.onArmStatus = message => { document.getElementById("armStatus").textContent = message; };
   armAssist.onchange = () => {
     handCamera.setArmAssist(armAssist.checked);
-    handCamera.onArmStatus(armAssist.checked ? "Buscando codos y muñecas…" : "");
+    handCamera.onArmStatus(armAssist.checked ? tr("Buscando codos y muñecas…") : "");
   };
   handCamera.lensMode = handLens.value;
   handCamera.wideFov = wideFov.valueAsNumber;
@@ -893,10 +895,10 @@ import { HandTrial } from './hand-trial.mjs';
     const previousNative = handCamera.useNative;
     const previousHandsAvailable = vioHandsAvailable;
     const messages = {
-      idle: 'Inicia OpenVINS en AuraVR para Android.',
-      initializing: 'OpenVINS está inicializando.',
-      tracking: 'Seguimiento posicional 6DoF activo.',
-      lost: 'Posición perdida · seguimiento rotacional si el giroscopio está disponible.'
+      idle: tr('Inicia OpenVINS en AuraVR para Android.'),
+      initializing: tr('OpenVINS está inicializando.'),
+      tracking: tr('Seguimiento posicional 6DoF activo.'),
+      lost: tr('Posición perdida · seguimiento rotacional si el giroscopio está disponible.')
     };
     if (!Object.hasOwn(messages, status.state)) return;
     if (typeof status.hands === 'boolean') {
@@ -905,13 +907,13 @@ import { HandTrial } from './hand-trial.mjs';
     }
     vioState = status.state;
     const disabledText = status.supported === false
-      ? 'Posición 6DoF disponible en modo SteamVR.' : '6DoF desactivado en AuraVR para Windows.';
+      ? tr('Posición 6DoF disponible en modo SteamVR.') : tr('6DoF desactivado en AuraVR para Windows.');
     const diagnostics = [status.enabled === false ? disabledText : messages[vioState]];
     if (status.transport === 'wifi') diagnostics.push('Wi‑Fi');
     if (status.transport === 'usb') diagnostics.push('USB');
-    if (Number.isFinite(status.cameraFps)) diagnostics.push(status.cameraFps.toFixed(1) + ' FPS de cámara');
-    if (Number.isFinite(status.frameAgeMs)) diagnostics.push(Math.round(status.frameAgeMs) + ' ms de antigüedad');
-    if (Number.isFinite(status.features)) diagnostics.push(Math.round(status.features) + ' puntos visuales');
+    if (Number.isFinite(status.cameraFps)) diagnostics.push(status.cameraFps.toFixed(1) + tr(' FPS de cámara'));
+    if (Number.isFinite(status.frameAgeMs)) diagnostics.push(Math.round(status.frameAgeMs) + tr(' ms de antigüedad'));
+    if (Number.isFinite(status.features)) diagnostics.push(Math.round(status.features) + tr(' puntos visuales'));
     const description = diagnostics.join(' · ');
     if (vioStatus.textContent !== description) vioStatus.textContent = description;
 
@@ -922,18 +924,18 @@ import { HandTrial } from './hand-trial.mjs';
     const keepHands = native && nativeHandsRequested && vioHandsAvailable && cameraControllersAllowed;
     if (handCamera.active) handCamera.stop();
     handCamera.useNative = native;
-    trial.setMode(native ? 'cámara de OpenVINS' : 'cámara del visor');
+    trial.setMode(native ? tr('cámara de OpenVINS') : tr('cámara del visor'));
     handCamera.handsEnabled = keepHands;
     resumeHands = keepHands && document.hidden;
     handLensControls.hidden = native;
-    lensStatus.textContent = native && vioHandsAvailable ? 'Cámara compartida con AuraVR para Android.' : '';
+    lensStatus.textContent = native && vioHandsAvailable ? tr('Cámara compartida con AuraVR para Android.') : '';
     if (keepHands && cameraControllersAllowed && !document.hidden) void handCamera.start();
     else {
-      let message = 'Activa los mandos por cámara para empezar.';
-      if (!cameraControllersAllowed) message = 'Activa Permitir mandos por cámara en AuraVR para Windows.';
+      let message = tr('Activa los mandos por cámara para empezar.');
+      if (!cameraControllersAllowed) message = tr('Activa Permitir mandos por cámara en AuraVR para Windows.');
       else if (native && !vioHandsAvailable) message = status.transport === 'wifi'
-        ? 'Escanea el QR de conexión de la PC en el teléfono con AuraVR VIO para usar la cámara compartida.'
-        : 'Abre el visor desde la misma conexión que AuraVR VIO para usar la cámara compartida.';
+        ? tr('Escanea el QR de conexión de la PC en el teléfono con AuraVR VIO para usar la cámara compartida.')
+        : tr('Abre el visor desde la misma conexión que AuraVR VIO para usar la cámara compartida.');
       updateHandsButtons('idle', message);
       syncVioHands();
     }
@@ -960,7 +962,7 @@ import { HandTrial } from './hand-trial.mjs';
         // A brief WebSocket reconnect should not reopen the camera and reload both models.
         handLinkTimer = setTimeout(() => {
           handLinkTimer = null;
-          pauseHandCamera('Esperando la conexión con la PC…');
+          pauseHandCamera(tr('Esperando la conexión con la PC…'));
         }, 4200);
       }
     } else {
@@ -971,9 +973,9 @@ import { HandTrial } from './hand-trial.mjs';
         handCamera.handsEnabled = false;
         updateHandsButtons('idle');
         if (cameraControllersAllowed || handCamera.active)
-          handCamera.stop('Activa Permitir mandos por cámara en AuraVR para Windows.');
+          handCamera.stop(tr('Activa Permitir mandos por cámara en AuraVR para Windows.'));
       } else if (!cameraControllersAllowed && !handCamera.active) {
-        handStatus.textContent = 'Activa la cámara trasera para usar las manos como mandos.';
+        handStatus.textContent = tr('Activa la cámara trasera para usar las manos como mandos.');
       }
     }
     cameraControllersAllowed = allowed;
@@ -988,7 +990,7 @@ import { HandTrial } from './hand-trial.mjs';
     if (handCamera.handsEnabled && handCamera.active) {
       nativeHandsRequested = false;
       handCamera.handsEnabled = false;
-      handCamera.stop('Mandos por cámara desactivados.');
+      handCamera.stop(tr('Mandos por cámara desactivados.'));
     }
     else if (cameraControllersAllowed && (handCamera.useNative ? vioHandsAvailable : trackingMode.value !== 'off')) {
       if (handCamera.useNative) nativeHandsRequested = true;
@@ -997,7 +999,7 @@ import { HandTrial } from './hand-trial.mjs';
       if (!handCamera.active) void handCamera.start();
     }
     else if (cameraControllersAllowed) {
-      handStatus.textContent = 'Activa el seguimiento de cabeza para ubicar los mandos en SteamVR.';
+      handStatus.textContent = tr('Activa el seguimiento de cabeza para ubicar los mandos en SteamVR.');
       overlay.classList.remove('hidden');
     }
   }
@@ -1015,7 +1017,7 @@ import { HandTrial } from './hand-trial.mjs';
     saveViewerPreferences();
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) pauseHandCamera('Seguimiento en pausa.');
+    if (document.hidden) pauseHandCamera(tr('Seguimiento en pausa.'));
     else resumeHandCamera();
   });
   trackingMode.addEventListener('change', () => {
@@ -1036,14 +1038,14 @@ import { HandTrial } from './hand-trial.mjs';
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const url = `${proto}//${location.host}/ws`;
     const appBridge = embeddedViewer && window.AuraVRStream;
-    setupStatus.textContent = appBridge ? 'Conectando con la PC vinculada…' : `Conectando a ${url}...`;
+    setupStatus.textContent = appBridge ? tr('Conectando con la PC vinculada…') : `${tr('Conectando a')} ${url}...`;
     ws = appBridge ? new AndroidViewerSocket(appBridge) : new WebSocket(url);
     ws.binaryType = 'arraybuffer';
 
     ws.onopen = () => {
       lastFrameAt = 0;
       h264Available = typeof VideoDecoder !== 'undefined' && typeof EncodedVideoChunk !== 'undefined';
-      setupStatus.textContent = 'Conectado. Esperando video de la PC.';
+      setupStatus.textContent = tr('Conectado. Esperando video de la PC.');
       sendViewerCaps();
       if (sensorActive && lastOrientation) sendSensorEnuQuat(lastOrientation, performance.now());
     };
@@ -1109,7 +1111,7 @@ import { HandTrial } from './hand-trial.mjs';
       cameraOpticalPosition = false;
       hasVioHandsStatus = false;
       vioSubscription = false;
-      vioStatus.textContent = 'Se perdió la conexión con AuraVR para Windows.';
+      vioStatus.textContent = tr('Se perdió la conexión con AuraVR para Windows.');
       allowCameraControllers(false, true);
       if (videoPresentation !== null) cancelAnimationFrame(videoPresentation);
       videoPresentation = null;
@@ -1117,7 +1119,7 @@ import { HandTrial } from './hand-trial.mjs';
       pendingVideo = null;
       lastFrameAt = 0;
       pingMs = 0;
-      setupStatus.textContent = 'Desconectado. Reintentando...';
+      setupStatus.textContent = tr('Desconectado. Reintentando...');
       setTimeout(connectWebSocket, 1500);
     };
   }
@@ -1159,14 +1161,14 @@ import { HandTrial } from './hand-trial.mjs';
 
   btnEnterVr.addEventListener('click', async () => {
     if (!gl) {
-      setupStatus.textContent = 'Este navegador necesita WebGL 2 para mostrar el visor.';
+      setupStatus.textContent = tr('Este navegador necesita WebGL 2 para mostrar el visor.');
       return;
     }
     try {
       initGl();
     } catch (error) {
       console.error('WebGL:', error);
-      setupStatus.textContent = 'El navegador no pudo iniciar el visor WebGL.';
+      setupStatus.textContent = tr('El navegador no pudo iniciar el visor WebGL.');
       return;
     }
     initAudio();
@@ -1241,20 +1243,20 @@ import { HandTrial } from './hand-trial.mjs';
       if (!document.getElementById("palmMotionLabel").hidden && handCamera.useNative && now - lastStatsQuery > 1500) {
         lastStatsQuery = now;
         fetch("/palm-motion?stats=1", {cache:"no-store"}).then(r => r.json()).then(value => {
-          sensorStats = value ? " · sensor " + value[0].toFixed(0) + " FPS" + (value[2] ? " · rango hasta " + value[2] + " FPS" : "") +
-            (value[1] > 0 ? " · exposición " + value[1].toFixed(1) + " ms" : "") : "";
+          sensorStats = value ? tr(" · sensor ") + value[0].toFixed(0) + " FPS" + (value[2] ? tr(" · rango hasta ") + value[2] + " FPS" : "") +
+            (value[1] > 0 ? tr(" · exposición ") + value[1].toFixed(1) + " ms" : "") : "";
         }).catch(() => { sensorStats = ""; });
       }
-      const sides = ['ninguna', 'izquierda', 'derecha', 'ambas'];
+      const sides = [tr('ninguna'), tr('izquierda'), tr('derecha'), tr('ambas')];
       const mask = now - trial.resultTime < 800 ? Number(trial.visible[0]) + 2 * Number(trial.visible[1]) : 0;
-      const frameState = now - trial.frameTime < 800 ? 'recibiendo' : 'sin imagen reciente';
-      const published = delivery ? sides[delivery.mask] + ' · ' + delivery.count + ' envíos · driver ' +
-        (delivery.driverActive ? 'activo' : 'inactivo') : 'sin confirmación';
+      const frameState = now - trial.frameTime < 800 ? tr('recibiendo') : tr('sin imagen reciente');
+      const published = delivery ? sides[delivery.mask] + ' · ' + delivery.count + tr(' envíos · driver ') +
+        (delivery.driverActive ? tr('activo') : tr('inactivo')) : tr('sin confirmación');
       document.getElementById('handTrialStats').textContent = trial.mode + ' · ' + frameState + ' (' + trial.frames +
-        ' imágenes) · MediaPipe: ' + sides[mask] + ' (' + trial.results + ' resultados) · Enviado al driver: ' + published +
-        ' · FPS recibidos/procesados ' + (Math.max(0,trial.frames-1)*1000/Math.max(1,now-(trial.firstFrame ?? now)) || 0).toFixed(1) +
+        tr(' imágenes) · MediaPipe: ') + sides[mask] + ' (' + trial.results + tr(' resultados) · Enviado al driver: ') + published +
+        tr(' · FPS recibidos/procesados ') + (Math.max(0,trial.frames-1)*1000/Math.max(1,now-(trial.firstFrame ?? now)) || 0).toFixed(1) +
         '/' + (Math.max(0,trial.results-1)*1000/Math.max(1,now-(trial.firstResult ?? now)) || 0).toFixed(1) +
-        ' · pausa máxima ' + Math.round(trial.maxInterval) + ' ms · pausa entre resultados ' + Math.round(trial.maxResultGap) + ' ms · reinicios ' + trial.restarts + ' · procesamiento p95 ' + trial.processingP95() + ' ms · confirmadas izq./der. ' + trial.confirmed.join('/') +
+        tr(' · pausa máxima ') + Math.round(trial.maxInterval) + tr(' ms · pausa entre resultados ') + Math.round(trial.maxResultGap) + tr(' ms · reinicios ') + trial.restarts + tr(' · procesamiento p95 ') + trial.processingP95() + ' ms · ' + tr('Izq.') + '/' + tr('Der.') + ' ' + trial.confirmed.join('/') +
         (handCamera.useNative ? sensorStats : '');
       document.getElementById('handTrialLog').textContent = trial.records.join('\n');
       if (!trial.pending && (wasMeasuring || trialHint.dataset.records !== String(trial.records.length)))
@@ -1269,15 +1271,15 @@ import { HandTrial } from './hand-trial.mjs';
       const connected = ws?.readyState === WebSocket.OPEN;
       const receiving = connected && lastFrameAt > 0 && now - lastFrameAt < 2500;
       const tracking = connected && handCamera.useNative
-        ? (vioState === 'tracking' ? ' · 6DoF' : vioState === 'lost' ? ' · Posición perdida' : ' · Inicializando VIO')
-        : sensorReceived || trackingMode.value === 'off' ? '' : ' · Sin giroscopio';
+        ? (vioState === 'tracking' ? ' · 6DoF' : vioState === 'lost' ? tr(' · Posición perdida') : tr(' · Inicializando VIO'))
+        : sensorReceived || trackingMode.value === 'off' ? '' : tr(' · Sin giroscopio');
       hudStats.textContent = receiving
         ? `${decodedWidth}×${decodedHeight} · ${decodedCodec} · ${currentFps} FPS · ${pingMs} ms${tracking}`
-        : connected ? 'Esperando video de la PC' : 'Reconectando con la PC';
+        : connected ? tr('Esperando video de la PC') : tr('Reconectando con la PC');
       if (connected) {
         setupStatus.textContent = !window.isSecureContext
-          ? 'Para usar el giroscopio y H.264, abre el enlace HTTPS de la PC o usa localhost por USB ADB.'
-          : receiving ? hudStats.textContent : 'Conectado. Esperando video de la PC.';
+          ? tr('Para usar el giroscopio y H.264, abre el enlace HTTPS de la PC o usa localhost por USB ADB.')
+          : receiving ? hudStats.textContent : tr('Conectado. Esperando video de la PC.');
       }
     }
     if (ws && ws.readyState === WebSocket.OPEN) {

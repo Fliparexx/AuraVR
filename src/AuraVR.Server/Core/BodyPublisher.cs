@@ -26,12 +26,36 @@ internal sealed class LimbTracking
     private readonly BodyJoint[] _poses = new BodyJoint[Count];
     private readonly double[] _last = new double[Count];
     private float _scale;
+    private bool _swapSides;
 
-    public BodyJoint[] Update(BodyPoint[] points, Vector3 shoulders, Quaternion axes, float torso, double time)
+    private void ResolveSides(BodyPoint[] points, Quaternion axes, Quaternion head)
+    {
+        // Wrist order is allowed to reverse when crossing the arms. Only change
+        // anatomical labels when BOTH torso baselines agree, in room coordinates.
+        var forward = Vector3.Transform(-Vector3.UnitZ, head);
+        var right = Vector3.Cross(forward, Vector3.UnitY);
+        if (right.LengthSquared() < .16f) return;
+        right = Vector3.Normalize(right);
+        float Alignment(int first)
+        {
+            if (!points[first].Visible && !points[first + 1].Visible) return 0;
+            var line = Vector3.Transform(points[first + 1].Room - points[first].Room, axes);
+            line.Y = 0;
+            if (line.LengthSquared() < .0064f) return 0;
+            return Vector3.Dot(Vector3.Normalize(line), right);
+        }
+        float shoulders = Alignment(11), hips = Alignment(23);
+        if (shoulders < -.55f && hips < -.55f) _swapSides = true;
+        else if (shoulders > .55f && hips > .55f) _swapSides = false;
+    }
+
+    public BodyJoint[] Update(BodyPoint[] points, Vector3 shoulders, Quaternion axes, float torso, double time,
+        Quaternion? head = null)
     {
         for (int i = 0; i < Count; i++)
             if (time - _last[i] > 130) _poses[i].Valid = 0;
         if (points.Length != 33) return _poses;
+        if (head.HasValue) ResolveSides(points, axes, head.Value);
 
         var top = (points[11].Room + points[12].Room) / 2;
         var hips = (points[23].Room + points[24].Room) / 2;
@@ -56,6 +80,7 @@ internal sealed class LimbTracking
         }
 
         var across = points[24].Room - points[23].Room;
+        if (_swapSides) across = -across;
         var heading = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.Atan2(-across.Z, across.X));
         if (points[23].Visible || points[24].Visible) Observe(2, hips, heading);
 
@@ -69,12 +94,13 @@ internal sealed class LimbTracking
 
         for (int side = 0; side < 2; side++)
         {
-            Segment(side, 13 + side, 15 + side, -Vector3.UnitZ);
-            Segment(3 + side, 11 + side, 13 + side, -Vector3.UnitY);
-            Segment(5 + side, 23 + side, 25 + side, -Vector3.UnitY);
-            var ankle = points[27 + side];
+            int source = _swapSides ? 1 - side : side;
+            Segment(side, 13 + source, 15 + source, -Vector3.UnitZ);
+            Segment(3 + side, 11 + source, 13 + source, -Vector3.UnitY);
+            Segment(5 + side, 23 + source, 25 + source, -Vector3.UnitY);
+            var ankle = points[27 + source];
             if (!ankle.Visible) continue;
-            var toe = points[31 + side];
+            var toe = points[31 + source];
             var forward = toe.Room - ankle.Room;
             var foot = toe.Visible && forward.LengthSquared() is > .0025f and < .25f
                 ? FromTo(-Vector3.UnitZ, Vector3.Normalize(forward)) : heading;
@@ -106,9 +132,9 @@ internal sealed class BodyPublisher : IDisposable
     public double PublishedAtMs { get; private set; }
 
     public void Publish(BodyPoint[] points, Vector3 shoulders, Quaternion axes, float torso, double time,
-        int reservedHands)
+        int reservedHands, Quaternion head)
     {
-        var joints = _limbs.Update(points, shoulders, axes, torso, time);
+        var joints = _limbs.Update(points, shoulders, axes, torso, time, head);
         // Prevent a second wrist from reaching SteamVR for a phone-owned hand.
         // Do not change the pose history or the elbow and leg trackers.
         WristMask = (int)(joints[0].Valid | (joints[1].Valid << 1)) & ~reservedHands;

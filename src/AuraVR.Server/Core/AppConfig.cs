@@ -82,7 +82,11 @@ public class AppConfig
     public int TargetWidth { get; set; } = 2560;
     public int TargetHeight { get; set; } = 1440;
     public int TargetFps { get; set; } = 60;
-    public bool UseH264 { get; set; } = true;
+    public VideoCodec Codec { get; set; } = VideoCodec.H264;
+
+    // Read the previous boolean setting without saving two competing preferences.
+    [System.Text.Json.Serialization.JsonPropertyName("UseH264")]
+    public bool LegacyH264 { init => Codec = value ? VideoCodec.H264 : VideoCodec.Jpeg; }
     public int BitrateMbps { get; set; } = 80;
     public int JpegQuality { get; set; } = 85;
     public int ViewerSharpness { get; set; } = 30;

@@ -21,7 +21,7 @@ using Xunit;
 
 namespace AuraVR.Tests;
 
-public class AuraVRTests
+public partial class AuraVRTests
 {
     [Fact]
     public async Task WebcamMotionDoesNotMovePhonePalmsAndOnlyFreeWristsReachTheDriver()
@@ -497,7 +497,7 @@ public class AuraVRTests
             TargetHeight = height,
             TargetFps = fps,
             ViewerSharpness = 40,
-            UseH264 = h264,
+            Codec = h264 ? VideoCodec.H264 : VideoCodec.Jpeg,
             BitrateMbps = 45,
             StreamAudio = false,
             HttpPort = 18080,

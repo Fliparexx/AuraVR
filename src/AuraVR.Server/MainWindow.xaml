@@ -266,9 +266,11 @@
                                 </ComboBox>
 
                                 <TextBlock Grid.Row="3" Grid.Column="0" Text="Códec de Streaming:" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}"/>
-                                <ComboBox Grid.Row="3" Grid.Column="1" x:Name="CmbCodec" SelectionChanged="AnyVideoSettingChanged">
-                                    <ComboBoxItem Content="H.264 automático (hasta 4K)"/>
-                                    <ComboBoxItem Content="JPEG (compatibilidad)"/>
+                                <ComboBox Grid.Row="3" Grid.Column="1" x:Name="CmbCodec" SelectedValuePath="Tag" SelectionChanged="AnyVideoSettingChanged">
+                                    <ComboBoxItem Content="H.264 automático (hasta 4K)" Tag="H264"/>
+                                    <ComboBoxItem Content="HEVC (H.265)" Tag="Hevc"/>
+                                    <ComboBoxItem Content="AV1" Tag="Av1"/>
+                                    <ComboBoxItem Content="JPEG (compatibilidad)" Tag="Jpeg"/>
                                 </ComboBox>
                             </Grid>
 
@@ -284,7 +286,7 @@
                                     <RowDefinition Height="Auto"/>
                                 </Grid.RowDefinitions>
 
-                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Bitrate H.264 (Mbps):" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}"/>
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Bitrate de video (Mbps):" VerticalAlignment="Center" Foreground="{StaticResource TextMuted}"/>
                                 <Slider Grid.Row="0" Grid.Column="1" x:Name="SldBitrate" Minimum="10" Maximum="250" TickFrequency="5" IsSnapToTickEnabled="True"
                                         Value="80" ValueChanged="SldVideo_ValueChanged" VerticalAlignment="Center"/>
                                 <TextBlock Grid.Row="0" Grid.Column="2" x:Name="LblBitrateVal" Text="80 Mbps" HorizontalAlignment="Right" VerticalAlignment="Center"/>

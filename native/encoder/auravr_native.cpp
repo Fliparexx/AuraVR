@@ -23,6 +23,7 @@
 #include "auravr_ipc.h"
 #include "auravr_hands.h"
 #include "frame_timer.h"
+#include "video_packets.h"
 
 extern "C" {
     __declspec(dllexport) DWORD NvOptimusEnablement = 0x00000001;
@@ -157,7 +158,7 @@ public:
 
     bool Configure(int sourceMode, int monitorIndex, uint64_t targetHwnd,
                    int targetW, int targetH, int fps, int bitrateBps,
-                   int sbsMode, int useH264, int jpegQuality,
+                   int sbsMode, int requestedCodec, int jpegQuality,
                    float ipdMeters, float fovDegrees, float renderScale) {
         std::lock_guard<std::mutex> lk(m_mutex);
         if (!m_initialized) return false;
@@ -170,8 +171,8 @@ public:
 
         bool needRebuild = (m_sourceMode != sourceMode || m_monitorIndex != monitorIndex ||
                             m_targetW != targetW || m_targetH != targetH ||
-                            m_fps != fps || m_useH264 != useH264 ||
-                            abs(m_bitrateBps - bitrateBps) > 500000);
+                            m_fps != fps);
+        bool changeEncoder = m_requestedCodec != requestedCodec || abs(m_bitrateBps - bitrateBps) > 500000;
 
         m_sourceMode = sourceMode;
         m_monitorIndex = monitorIndex;
@@ -181,7 +182,7 @@ public:
         m_fps = fps;
         m_bitrateBps = bitrateBps;
         m_sbsMode = sbsMode;
-        m_useH264 = useH264;
+        m_requestedCodec = requestedCodec;
         m_jpegQuality = jpegQuality;
 
         if (m_ctrlShm) {
@@ -199,6 +200,11 @@ public:
         if (needRebuild || !m_device) {
             ReleasePipeline();
             return BuildPipeline();
+        }
+        if (changeEncoder) {
+            // Viewer negotiation does not change the capture or SteamVR textures.
+            ReleaseVideoEncoder();
+            SelectEncoder();
         }
         return true;
     }
@@ -277,7 +283,7 @@ public:
         if (!outBuf || maxOutBytes <= 0 || !outBytes) return -1;
         *outBytes = 0;
         if (outIsKey) *outIsKey = 0;
-        if (outCodec) *outCodec = m_useH264 ? 1 : 2;
+        if (outCodec) *outCodec = auravr::JPEG;
         if (outWidth) *outWidth = m_targetW;
         if (outHeight) *outHeight = m_targetH;
 
@@ -301,17 +307,21 @@ public:
         }
 
         int encRes = -3;
-        if (m_h264Mft && ProcessFrameToTarget(srcTex, srcW, srcH, m_nv12OutView, true)) {
-            encRes = EncodeH264(outBuf, maxOutBytes, outBytes, outIsKey);
-            if (outCodec) *outCodec = 1;
+        if (m_videoMft && ProcessFrameToTarget(srcTex, srcW, srcH, m_nv12OutView, true)) {
+            encRes = EncodeVideo(outBuf, maxOutBytes, outBytes, outIsKey);
+            if (outCodec) *outCodec = m_activeCodec;
+            // A transform can register successfully but never produce a usable keyframe.
+            if (*outBytes > 0) m_emptyFrames = 0;
+            else if (++m_emptyFrames >= m_fps + 15) encRes = -4;
         }
         if (encRes < 0) {
-            if (m_h264Mft) {
-                ReleaseH264Encoder();
-                m_encoderName = "WIC JPEG (fallo H.264)";
-                m_isHardwareEncoder = false;
+            if (m_videoMft) {
+                const bool retryAvc = m_activeCodec != auravr::AVC;
+                ReleaseVideoEncoder();
+                if (retryAvc && InitVideoEncoder(auravr::AVC)) encRes = 0;
+                else UseJpeg();
             }
-            if (ProcessFrameToTarget(srcTex, srcW, srcH, m_bgraOutView, false)) {
+            if (encRes < 0 && ProcessFrameToTarget(srcTex, srcW, srcH, m_bgraOutView, false)) {
                 encRes = EncodeJpeg(outBuf, maxOutBytes, outBytes);
                 if (outIsKey) *outIsKey = 1;
                 if (outCodec) *outCodec = 2;
@@ -527,17 +537,18 @@ private:
         }
 
         CreateOutputTextures();
-        if (m_useH264) {
-            InitH264Encoder();
-        } else {
-            m_encoderName = "WIC JPEG";
-            m_isHardwareEncoder = false;
-        }
+        SelectEncoder();
         return true;
     }
 
+    void SelectEncoder() {
+        if ((m_requestedCodec == auravr::HEVC || m_requestedCodec == auravr::AV1)
+            && InitVideoEncoder(m_requestedCodec)) return;
+        if (!m_requestedCodec || !InitVideoEncoder(auravr::AVC)) UseJpeg();
+    }
+
     void CreateOutputTextures() {
-        // NV12 texture for H.264 encoder
+        // NV12 texture shared by all video encoders
         D3D11_TEXTURE2D_DESC nvDesc{};
         nvDesc.Width = static_cast<UINT>(m_targetW);
         nvDesc.Height = static_cast<UINT>(m_targetH);
@@ -899,7 +910,7 @@ private:
         ReleaseDC(nullptr, screenDc);
     }
 
-    HRESULT CreateH264SampleAllocator(IMFTransform* encoder, IMFDXGIDeviceManager* manager,
+    HRESULT CreateVideoSampleAllocator(IMFTransform* encoder, IMFDXGIDeviceManager* manager,
                                       IMFVideoSampleAllocatorEx** outAllocator) {
         IMFMediaType* type = nullptr;
         IMFAttributes* options = nullptr;
@@ -931,9 +942,17 @@ private:
         return hr;
     }
 
-    bool InitH264Encoder() {
+    void UseJpeg() {
+        m_activeCodec = auravr::JPEG;
+        m_encoderName = "WIC JPEG";
+        m_isHardwareEncoder = false;
+    }
+
+    bool InitVideoEncoder(int codec) {
+        const GUID subtype = codec == auravr::HEVC ? MFVideoFormat_HEVC
+                           : codec == auravr::AV1 ? MFVideoFormat_AV1 : MFVideoFormat_H264;
         MFT_REGISTER_TYPE_INFO inInfo{ MFMediaType_Video, MFVideoFormat_NV12 };
-        MFT_REGISTER_TYPE_INFO outInfo{ MFMediaType_Video, MFVideoFormat_H264 };
+        MFT_REGISTER_TYPE_INFO outInfo{ MFMediaType_Video, subtype };
 
         const UINT32 searchFlags[2] = {
             MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SORTANDFILTER,
@@ -1009,18 +1028,26 @@ private:
                     IMFMediaType* outType = nullptr;
                     MFCreateMediaType(&outType);
                     outType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
-                    outType->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_H264);
+                    outType->SetGUID(MF_MT_SUBTYPE, subtype);
                     outType->SetUINT32(MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709);
-                    outType->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235);
+                    // Intel AV1 accepts this optional attribute at SetOutputType
+                    // but fails BEGIN_STREAMING. NV12 is already limited range.
+                    if (codec != auravr::AV1)
+                        outType->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235);
                     outType->SetUINT32(MF_MT_AVG_BITRATE, static_cast<UINT32>(m_bitrateBps));
                     outType->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
                     MFSetAttributeSize(outType, MF_MT_FRAME_SIZE, static_cast<UINT32>(m_targetW), static_cast<UINT32>(m_targetH));
                     MFSetAttributeRatio(outType, MF_MT_FRAME_RATE, static_cast<UINT32>(m_fps), 1);
                     MFSetAttributeRatio(outType, MF_MT_PIXEL_ASPECT_RATIO, 1, 1);
-                    outType->SetUINT32(MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High);
+                    if (codec == auravr::AVC)
+                        outType->SetUINT32(MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_High);
+                    if (codec == auravr::HEVC)
+                        outType->SetUINT32(MF_MT_MPEG2_PROFILE, eAVEncH265VProfile_Main_420_8);
+                    // AV1: let the transform pick its NV12 (Main, 8-bit) profile.
                     HRESULT hrOut = mft->SetOutputType(0, outType, 0);
-                    if (FAILED(hrOut)) {
-                        outType->SetUINT32(MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_Main);
+                    if (FAILED(hrOut) && codec != auravr::AV1) {
+                        if (codec == auravr::AVC) outType->SetUINT32(MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_Main);
+                        else outType->DeleteItem(MF_MT_MPEG2_PROFILE);
                         hrOut = mft->SetOutputType(0, outType, 0);
                     }
                     outType->Release();
@@ -1031,7 +1058,8 @@ private:
                     inType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
                     inType->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_NV12);
                     inType->SetUINT32(MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT709);
-                    inType->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235);
+                    if (codec != auravr::AV1)
+                        inType->SetUINT32(MF_MT_VIDEO_NOMINAL_RANGE, MFNominalRange_16_235);
                     inType->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
                     MFSetAttributeSize(inType, MF_MT_FRAME_SIZE, static_cast<UINT32>(m_targetW), static_cast<UINT32>(m_targetH));
                     MFSetAttributeRatio(inType, MF_MT_FRAME_RATE, static_cast<UINT32>(m_fps), 1);
@@ -1044,7 +1072,7 @@ private:
                 IMFVideoSampleAllocatorEx* allocator = nullptr;
                 bool configured = tryConfigureTypes(candidate);
                 if (configured && usingD3d)
-                    configured = SUCCEEDED(CreateH264SampleAllocator(candidate, mgr, &allocator));
+                    configured = SUCCEEDED(CreateVideoSampleAllocator(candidate, mgr, &allocator));
                 if (!configured && usingD3d) {
                     // Retry with a CPU NV12 buffer if the selected encoder rejects our D3D11 device or sample pool.
                     candidate->ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, 0);
@@ -1074,32 +1102,37 @@ private:
                 char utf8Name[128]{};
                 WideCharToMultiByte(CP_UTF8, 0, friendlyName, -1, utf8Name, sizeof(utf8Name), nullptr, nullptr);
 
-                m_h264Mft = candidate;
+                m_videoMft = candidate;
                 m_codecApi = capi;
                 m_dxgiMgr = mgr;
-                m_h264SampleAllocator = allocator;
+                m_videoSampleAllocator = allocator;
                 m_isAsyncMft = isAsync;
                 m_asyncNeedInputCount = 0;
                 m_asyncHaveOutputCount = 0;
                 SafeRelease(m_eventGen);
                 if (isAsync) {
-                    m_h264Mft->QueryInterface(__uuidof(IMFMediaEventGenerator), reinterpret_cast<void**>(&m_eventGen));
+                    m_videoMft->QueryInterface(__uuidof(IMFMediaEventGenerator), reinterpret_cast<void**>(&m_eventGen));
                 }
-                m_encoderName = utf8Name[0] ? utf8Name : (isHw ? "Hardware H264 MFT" : "Software H264 MFT");
+                m_activeCodec = codec;
+                m_emptyFrames = 0;
+                const char* label = codec == auravr::AV1 ? "AV1" : codec == auravr::HEVC ? "HEVC" : "H.264";
+                m_encoderName = std::string(label) + " / " + (utf8Name[0] ? utf8Name : "MFT");
                 m_isHardwareEncoder = isHw;
 
-                m_spsPps.clear();
+                m_packets = {};
+                if (codec == auravr::AV1) m_packets.setAv1Format(m_targetW, m_targetH, m_fps, m_bitrateBps);
                 IMFMediaType* curOut = nullptr;
-                if (SUCCEEDED(m_h264Mft->GetOutputCurrentType(0, &curOut)) && curOut) {
+                if (SUCCEEDED(m_videoMft->GetOutputCurrentType(0, &curOut)) && curOut) {
                     UINT32 blobSize = 0;
                     if (SUCCEEDED(curOut->GetBlobSize(MF_MT_MPEG_SEQUENCE_HEADER, &blobSize)) && blobSize > 0 && blobSize < 4096) {
-                        m_spsPps.resize(blobSize);
-                        curOut->GetBlob(MF_MT_MPEG_SEQUENCE_HEADER, m_spsPps.data(), blobSize, &blobSize);
+                        std::vector<uint8_t> blob(blobSize);
+                        if (SUCCEEDED(curOut->GetBlob(MF_MT_MPEG_SEQUENCE_HEADER, blob.data(), blobSize, &blobSize)))
+                            m_packets.prime(codec, blob.data(), blobSize);
                     }
                     curOut->Release();
                 }
 
-                m_h264SampleIndex = 0;
+                m_videoSampleIndex = 0;
                 m_forceKeyFrame.store(true);
 
                 for (UINT32 j = 0; j < count; ++j) activates[j]->Release();
@@ -1111,17 +1144,15 @@ private:
             CoTaskMemFree(activates);
         }
 
-        m_encoderName = "WIC JPEG (No H264 MFT)";
-        m_isHardwareEncoder = false;
         return false;
     }
 
-    HRESULT CreateH264InputSample(IMFSample** outSample) {
+    HRESULT CreateVideoInputSample(IMFSample** outSample) {
         IMFMediaBuffer* buffer = nullptr;
         HRESULT hr;
-        if (m_h264SampleAllocator) {
+        if (m_videoSampleAllocator) {
             // The pool recycles a texture only after the encoder releases the sample.
-            hr = m_h264SampleAllocator->AllocateSample(outSample);
+            hr = m_videoSampleAllocator->AllocateSample(outSample);
             if (FAILED(hr)) return hr;
             IMFDXGIBuffer* dxgiBuffer = nullptr;
             ID3D11Texture2D* texture = nullptr;
@@ -1167,7 +1198,7 @@ private:
         return hr;
     }
 
-    void DrainH264Events() {
+    void DrainVideoEvents() {
         IMFMediaEvent* event = nullptr;
         while (SUCCEEDED(m_eventGen->GetEvent(MF_EVENT_FLAG_NO_WAIT, &event)) && event) {
             MediaEventType type = MEUnknown;
@@ -1178,24 +1209,24 @@ private:
         }
     }
 
-    int EncodeH264(uint8_t* outBuf, int maxOutBytes, int* outBytes, int* outIsKey) {
-        if (!m_h264Mft || !m_nv12Tex) return -1;
+    int EncodeVideo(uint8_t* outBuf, int maxOutBytes, int* outBytes, int* outIsKey) {
+        if (!m_videoMft || !m_nv12Tex) return -1;
 
         const bool async = m_isAsyncMft && m_eventGen;
         if (async) {
-            DrainH264Events();
+            DrainVideoEvents();
             for (int waitMs = 0; waitMs < 20 && m_asyncNeedInputCount == 0 && m_asyncHaveOutputCount == 0; ++waitMs) {
                 m_frameTimer.Wait(10000);
-                DrainH264Events();
+                DrainVideoEvents();
             }
         }
 
         if (!async || m_asyncNeedInputCount > 0) {
             IMFSample* sample = nullptr;
-            HRESULT input = CreateH264InputSample(&sample);
+            HRESULT input = CreateVideoInputSample(&sample);
             if (SUCCEEDED(input)) {
                 const LONGLONG duration = 10000000LL / m_fps;
-                sample->SetSampleTime(static_cast<LONGLONG>(m_h264SampleIndex) * duration);
+                sample->SetSampleTime(static_cast<LONGLONG>(m_videoSampleIndex) * duration);
                 sample->SetSampleDuration(duration);
                 const bool forceKeyFrame = m_forceKeyFrame.exchange(false);
                 if (forceKeyFrame && m_codecApi) {
@@ -1204,10 +1235,10 @@ private:
                     request.ulVal = 1;
                     m_codecApi->SetValue(&CODECAPI_AVEncVideoForceKeyFrame, &request);
                 }
-                input = m_h264Mft->ProcessInput(0, sample, 0);
+                input = m_videoMft->ProcessInput(0, sample, 0);
                 sample->Release();
                 if (SUCCEEDED(input)) {
-                    ++m_h264SampleIndex;
+                    ++m_videoSampleIndex;
                     if (async) --m_asyncNeedInputCount;
                 } else {
                     if (forceKeyFrame) m_forceKeyFrame.store(true);
@@ -1219,10 +1250,10 @@ private:
         }
 
         if (async) {
-            DrainH264Events();
+            DrainVideoEvents();
             for (int waitMs = 0; waitMs < 25 && m_asyncHaveOutputCount == 0; ++waitMs) {
                 m_frameTimer.Wait(10000);
-                DrainH264Events();
+                DrainVideoEvents();
             }
             if (!m_asyncHaveOutputCount) return 0;
             --m_asyncHaveOutputCount;
@@ -1230,7 +1261,7 @@ private:
 
         // Drain output
         MFT_OUTPUT_STREAM_INFO osi{};
-        m_h264Mft->GetOutputStreamInfo(0, &osi);
+        m_videoMft->GetOutputStreamInfo(0, &osi);
         bool mftProvidesSamples = (osi.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES)) != 0;
 
         IMFSample* outSample = nullptr;
@@ -1247,11 +1278,11 @@ private:
         odb.pSample = outSample;
         DWORD status = 0;
 
-        HRESULT hr = m_h264Mft->ProcessOutput(0, 1, &odb, &status);
+        HRESULT hr = m_videoMft->ProcessOutput(0, 1, &odb, &status);
         if (hr == MF_E_TRANSFORM_STREAM_CHANGE) {
             IMFMediaType* newType = nullptr;
-            if (SUCCEEDED(m_h264Mft->GetOutputAvailableType(0, 0, &newType)) && newType) {
-                m_h264Mft->SetOutputType(0, newType, 0);
+            if (SUCCEEDED(m_videoMft->GetOutputAvailableType(0, 0, &newType)) && newType) {
+                m_videoMft->SetOutputType(0, newType, 0);
                 newType->Release();
             }
             if (odb.pSample) odb.pSample->Release();
@@ -1271,30 +1302,14 @@ private:
 
         IMFMediaBuffer* contiguous = nullptr;
         odb.pSample->ConvertToContiguousBuffer(&contiguous);
-        int written = 0;
+        int written = -1;
         if (contiguous) {
             BYTE* ptr = nullptr;
             DWORD len = 0;
-            if (SUCCEEDED(contiguous->Lock(&ptr, nullptr, &len)) && len > 0) {
-                bool hasSps = false;
-                bool hasIdr = false;
-                ScanAnnexBNals(ptr, len, &hasSps, &hasIdr);
-                if (hasSps && m_spsPps.empty()) {
-                    ExtractSpsPps(ptr, len, m_spsPps);
-                }
-
-                bool isKey = hasIdr;
-                if (outIsKey) *outIsKey = isKey ? 1 : 0;
-
-                int offset = 0;
-                if (isKey && !hasSps && !m_spsPps.empty() && static_cast<int>(m_spsPps.size() + len) <= maxOutBytes) {
-                    memcpy(outBuf, m_spsPps.data(), m_spsPps.size());
-                    offset = static_cast<int>(m_spsPps.size());
-                }
-                if (offset + static_cast<int>(len) <= maxOutBytes) {
-                    memcpy(outBuf + offset, ptr, len);
-                    written = offset + static_cast<int>(len);
-                }
+            if (SUCCEEDED(contiguous->Lock(&ptr, nullptr, &len))) {
+                bool key = false;
+                if (len) written = m_packets.write(m_activeCodec, ptr, len, outBuf, maxOutBytes, key);
+                if (outIsKey) *outIsKey = key ? 1 : 0;
                 contiguous->Unlock();
             }
             contiguous->Release();
@@ -1303,46 +1318,9 @@ private:
         if (outMftBuf) outMftBuf->Release();
         if (odb.pEvents) odb.pEvents->Release();
 
+        if (written < 0) return -4;
         *outBytes = written;
-        return written > 0 ? 0 : -4;
-    }
-
-    static void ScanAnnexBNals(const uint8_t* data, DWORD len, bool* hasSps, bool* hasIdr) {
-        for (DWORD i = 0; i + 4 < len; ++i) {
-            if (data[i] == 0 && data[i + 1] == 0) {
-                DWORD scLen = 0;
-                if (data[i + 2] == 1) scLen = 3;
-                else if (data[i + 2] == 0 && i + 4 < len && data[i + 3] == 1) scLen = 4;
-                if (scLen > 0 && i + scLen < len) {
-                    uint8_t nalType = data[i + scLen] & 0x1F;
-                    if (nalType == 7) *hasSps = true;
-                    if (nalType == 5) *hasIdr = true;
-                    i += scLen;
-                }
-            }
-        }
-    }
-
-    static void ExtractSpsPps(const uint8_t* data, DWORD len, std::vector<uint8_t>& out) {
-        out.clear();
-        for (DWORD i = 0; i + 4 < len; ++i) {
-            DWORD scLen = 0;
-            if (data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 1) scLen = 3;
-            else if (data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 0 && data[i + 3] == 1) scLen = 4;
-            if (scLen > 0 && i + scLen < len) {
-                uint8_t nalType = data[i + scLen] & 0x1F;
-                if (nalType == 7 || nalType == 8) {
-                    DWORD j = i + scLen;
-                    while (j + 3 < len) {
-                        if (data[j] == 0 && data[j + 1] == 0 && (data[j + 2] == 1 || (data[j + 2] == 0 && data[j + 3] == 1))) break;
-                        j++;
-                    }
-                    if (j + 3 >= len) j = len;
-                    out.insert(out.end(), data + i, data + j);
-                    i = j - 1;
-                }
-            }
-        }
+        return 0;
     }
 
     int EncodeJpeg(uint8_t* outBuf, int maxOutBytes, int* outBytes) {
@@ -1408,25 +1386,25 @@ private:
         return SUCCEEDED(hr) && written > 0 ? 0 : -3;
     }
 
-    void ReleaseH264Encoder() {
-        if (m_h264Mft) {
-            m_h264Mft->ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
-            m_h264Mft->ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
+    void ReleaseVideoEncoder() {
+        if (m_videoMft) {
+            m_videoMft->ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
+            m_videoMft->ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
         }
         SafeRelease(m_codecApi);
         SafeRelease(m_eventGen);
-        SafeRelease(m_h264Mft);
-        if (m_h264SampleAllocator) m_h264SampleAllocator->UninitializeSampleAllocator();
-        SafeRelease(m_h264SampleAllocator);
+        SafeRelease(m_videoMft);
+        if (m_videoSampleAllocator) m_videoSampleAllocator->UninitializeSampleAllocator();
+        SafeRelease(m_videoSampleAllocator);
         SafeRelease(m_dxgiMgr);
         m_isAsyncMft = false;
         m_asyncNeedInputCount = 0;
         m_asyncHaveOutputCount = 0;
-        m_spsPps.clear();
+        m_packets = {};
     }
 
     void ReleasePipeline() {
-        ReleaseH264Encoder();
+        ReleaseVideoEncoder();
         SafeRelease(m_nv12OutView);
         SafeRelease(m_bgraOutView);
         SafeRelease(m_videoProc);
@@ -1471,7 +1449,7 @@ private:
     FrameTimer m_frameTimer;
     int m_bitrateBps = 80000000;
     int m_sbsMode = SBS_PASSTHROUGH;
-    int m_useH264 = 1;
+    int m_requestedCodec = 1;
     int m_jpegQuality = 85;
 
     HANDLE m_hCtrlMap = nullptr;
@@ -1525,19 +1503,21 @@ private:
     void* m_winDibBits = nullptr;
     int m_winW = 0, m_winH = 0;
 
-    IMFTransform* m_h264Mft = nullptr;
+    IMFTransform* m_videoMft = nullptr;
     IMFMediaEventGenerator* m_eventGen = nullptr;
     ICodecAPI* m_codecApi = nullptr;
     IMFDXGIDeviceManager* m_dxgiMgr = nullptr;
-    IMFVideoSampleAllocatorEx* m_h264SampleAllocator = nullptr;
+    IMFVideoSampleAllocatorEx* m_videoSampleAllocator = nullptr;
     bool m_isAsyncMft = false;
     int m_asyncNeedInputCount = 0;
     int m_asyncHaveOutputCount = 0;
     std::atomic<bool> m_forceKeyFrame{true};
     bool m_isHardwareEncoder = false;
     std::string m_encoderName = "None";
-    std::vector<uint8_t> m_spsPps;
-    uint64_t m_h264SampleIndex = 0;
+    int m_activeCodec = auravr::JPEG;
+    int m_emptyFrames = 0;
+    auravr::VideoPackets m_packets;
+    uint64_t m_videoSampleIndex = 0;
 
     IWICImagingFactory* m_wicFactory = nullptr;
 };
@@ -1559,10 +1539,10 @@ __declspec(dllexport) int AuraVR_EnumMonitors(NativeMonitorInfo* outList, int ma
 
 __declspec(dllexport) int AuraVR_Configure(int sourceMode, int monitorIndex, uint64_t targetHwnd,
                                              int targetW, int targetH, int fps, int bitrateBps,
-                                             int sbsMode, int useH264, int jpegQuality,
+                                             int sbsMode, int requestedCodec, int jpegQuality,
                                              float ipdMeters, float fovDegrees, float renderScale) {
     return g_engine.Configure(sourceMode, monitorIndex, targetHwnd, targetW, targetH, fps,
-                              bitrateBps, sbsMode, useH264, jpegQuality, ipdMeters, fovDegrees, renderScale) ? 1 : 0;
+                              bitrateBps, sbsMode, requestedCodec, jpegQuality, ipdMeters, fovDegrees, renderScale) ? 1 : 0;
 }
 
 __declspec(dllexport) void AuraVR_UpdatePose(double qx, double qy, double qz, double qw,

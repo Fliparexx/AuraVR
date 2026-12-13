@@ -18,7 +18,7 @@ New-Item -ItemType Directory -Force -Path "driver_package\auravr\bin\win64" | Ou
     -o driver_package/auravr/bin/win64/driver_auravr.dll
 if ($LASTEXITCODE -ne 0) { throw "Falló la compilación del controlador SteamVR." }
 
-Write-Host "=== 2. Compilando Motor DirectX 11 / H.264 (AuraVR.Native.dll) ===" -ForegroundColor Cyan
+Write-Host "=== 2. Compilando motor DirectX 11 / H.264 / HEVC / AV1 (AuraVR.Native.dll) ===" -ForegroundColor Cyan
 New-Item -ItemType Directory -Force -Path "build\native" | Out-Null
 & $Zig c++ -target x86_64-windows-gnu -shared -O2 -std=c++17 `
     -I native/include native/encoder/auravr_native.cpp `
@@ -39,6 +39,7 @@ $DriverOut = Join-Path $OutDir "driver_package\auravr"
 New-Item -ItemType Directory -Force -Path $DriverOut | Out-Null
 Copy-Item "driver_package\auravr\*" $DriverOut -Recurse -Force
 Copy-Item -LiteralPath "THIRD-PARTY-NOTICES.md" -Destination $OutDir -Force
+Copy-Item -LiteralPath "LICENSE" -Destination $OutDir -Force
 Copy-Item -LiteralPath "third_party" -Destination $OutDir -Recurse -Force
 
 Write-Host "=== Listo en $OutDir ===" -ForegroundColor Green

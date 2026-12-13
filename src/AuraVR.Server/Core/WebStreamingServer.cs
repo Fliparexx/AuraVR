@@ -59,7 +59,7 @@ public partial class WebStreamingServer : IDisposable
     private ulong _windowHwnd;
     private volatile bool _running;
     private volatile bool _configDirty;
-    private volatile bool _useH264ForClients;
+    private (VideoCodec Requested, VideoCodec Active)? _lastCodecPair;
     private readonly object _trackingLock = new();
     private Guid? _trackingClient;
     private long _keyFrameRequestedAt = -1000;
@@ -91,9 +91,9 @@ public partial class WebStreamingServer : IDisposable
         public bool UsesHttps { get; }
         public volatile bool VioPaired;
         public bool DetectionFrames;
-        public volatile bool SupportsWebCodecs = true;
-        private const int MaxPendingH264Frames = 3;
-        private readonly Queue<byte[]> _pendingVideo = new(MaxPendingH264Frames);
+        public volatile ViewerCodecs Codecs = ViewerCodecs.H264;
+        private const int MaxPendingVideoFrames = 3;
+        private readonly Queue<byte[]> _pendingVideo = new(MaxPendingVideoFrames);
         private bool _waitingForKeyFrame = true;
         private readonly object _videoLock = new();
         public readonly SemaphoreSlim VideoSignal = new(0, 1);
@@ -112,14 +112,20 @@ public partial class WebStreamingServer : IDisposable
 
         public bool EnqueueVideo(byte[] packet)
         {
-            bool h264 = packet[0] == 1;
+            var codec = (VideoCodec)packet[0];
+            var accepted = Codecs;
+            // The capture thread may still be completing a frame after caps changed.
+            if ((codec == VideoCodec.Hevc && (accepted & ViewerCodecs.Hevc) == 0) ||
+                (codec == VideoCodec.Av1 && (accepted & ViewerCodecs.Av1) == 0) ||
+                (codec == VideoCodec.H264 && (accepted & ViewerCodecs.H264) == 0)) return true;
+            bool predictive = codec != VideoCodec.Jpeg;
             bool key = (packet[1] & 1) != 0;
             lock (_videoLock)
             {
-                if (h264 && !key)
+                if (predictive && !key)
                 {
                     if (_waitingForKeyFrame) return false;
-                    if (_pendingVideo.Count == MaxPendingH264Frames)
+                    if (_pendingVideo.Count == MaxPendingVideoFrames)
                     {
                         _waitingForKeyFrame = true;
                         _pendingVideo.Clear();
@@ -128,8 +134,8 @@ public partial class WebStreamingServer : IDisposable
                 }
                 else
                 {
-                    // A JPEG or IDR is self-contained and supersedes older queued frames.
-                    _waitingForKeyFrame = !h264;
+                    // A JPEG or video keyframe is self-contained and supersedes older queued frames.
+                    _waitingForKeyFrame = !predictive;
                     _pendingVideo.Clear();
                 }
                 _pendingVideo.Enqueue(packet);
@@ -375,6 +381,7 @@ public partial class WebStreamingServer : IDisposable
             _lastYaw = _lastPitch = _lastRoll = 0;
         }
         _lastEncoderName = "Inactivo";
+        _lastCodecPair = null;
         _lastHwEncoder = false;
         _lastDriverActive = false;
         _lastDriverFrame = 0;
@@ -384,7 +391,7 @@ public partial class WebStreamingServer : IDisposable
 
     private void ApplyNativeConfig()
     {
-        _useH264ForClients = _config.UseH264 && _clients.Values.All(c => c.SupportsWebCodecs);
+        var selected = VideoCodecs.Select(_config.Codec, _clients.Values.Select(c => c.Codecs));
         NativeBridge.AuraVR_Configure(
             (int)_config.SourceMode,
             _config.MonitorIndex,
@@ -394,7 +401,7 @@ public partial class WebStreamingServer : IDisposable
             _config.TargetFps,
             Math.Clamp(_config.BitrateMbps, 10, AppConfig.MaxBitrateMbps) * 1_000_000,
             (int)_config.SbsMode,
-            _useH264ForClients ? 1 : 0,
+            selected == VideoCodec.Jpeg ? 0 : (int)selected,
             _config.JpegQuality,
             _config.IpdMm / 1000f,
             _config.SteamVrFovDegrees,
@@ -486,12 +493,20 @@ public partial class WebStreamingServer : IDisposable
 
             if (res == 0 && outBytes > 0)
             {
+                var pair = (Requested: _config.Codec, Active: (VideoCodec)codec);
+                if (_lastCodecPair != pair)
+                {
+                    _lastCodecPair = pair;
+                    var active = VideoCodecs.Name(pair.Active);
+                    var description = pair.Requested == pair.Active ? active : $"{VideoCodecs.Name(pair.Requested)} → {active}";
+                    Log($"{UiText.T("Códec de Streaming:")} {description}");
+                }
                 _lastEncodeMs = encodeSw.Elapsed.TotalMilliseconds;
                 _activeWidth = outW;
                 _activeHeight = outH;
 
                 // Packet header (10 bytes):
-                // [0] = codec (1=H264, 2=JPEG)
+                // [0] = codec (1=H264, 2=JPEG, 4=HEVC, 5=AV1)
                 // [1] = flags (bit0 = keyframe)
                 // [2..3] = uint16 width
                 // [4..5] = uint16 height
@@ -563,6 +578,7 @@ public partial class WebStreamingServer : IDisposable
 
         var session = new ClientSession(ws, ip, IsLoopback(context.Connection.RemoteIpAddress), context.Request.IsHttps);
         _clients[session.Id] = session;
+        _configDirty = true;
         Log($"{UiText.T("Cliente VR conectado desde")} {ip}");
 
         // Force an immediate IDR keyframe & push current lens config
@@ -584,7 +600,7 @@ public partial class WebStreamingServer : IDisposable
         finally
         {
             _clients.TryRemove(session.Id, out _);
-            if (!session.SupportsWebCodecs) _configDirty = true;
+            _configDirty = true;
             lock (_trackingLock)
             {
                 if (_vioHandClient == session.Id)
@@ -804,14 +820,12 @@ public partial class WebStreamingServer : IDisposable
                             QueueVioStatus(session);
                         }
                     }
-                    if (root.TryGetProperty("webcodecs", out var wc))
+                    if (root.TryGetProperty("webcodecs", out _))
                     {
-                        bool supported = wc.GetBoolean();
-                        if (session.SupportsWebCodecs != supported)
+                        var supported = VideoCodecs.Parse(root);
+                        if (session.Codecs != supported)
                         {
-                            session.SupportsWebCodecs = supported;
-                            if (!supported && _config.UseH264)
-                                Log($"{UiText.T("H.264 no disponible, se usará JPEG.")} ({session.RemoteIp})");
+                            session.Codecs = supported;
                             _configDirty = true;
                         }
                     }
@@ -878,7 +892,8 @@ public partial class WebStreamingServer : IDisposable
                     width = _config.TargetWidth,
                     height = _config.TargetHeight,
                     fps = _config.TargetFps,
-                    useH264 = _config.UseH264
+                    useH264 = _config.Codec != VideoCodec.Jpeg,
+                    preferredCodec = (int)_config.Codec
                 });
                 await session.Socket.SendAsync(bytes, WebSocketMessageType.Text, true, ct);
             }

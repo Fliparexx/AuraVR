@@ -7,12 +7,10 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-feature android:name="android.hardware.camera" />
-    <queries><package android:name="com.google.ar.core" /></queries>
     <uses-feature android:name="android.hardware.sensor.accelerometer" />
     <uses-feature android:name="android.hardware.sensor.gyroscope" />
     <application android:name=".AuraApplication" android:label="AuraVR VIO" android:theme="@style/Theme.AuraVr" android:icon="@drawable/auravr_headset"
         android:networkSecurityConfig="@xml/network" android:allowBackup="false">
-        <meta-data android:name="com.google.ar.core" android:value="optional" />
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

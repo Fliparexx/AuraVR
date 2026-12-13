@@ -4,6 +4,8 @@
 
 **Tu PC renderiza el juego. Tu teléfono te lleva dentro.**
 
+[![Licencia GPLv3](https://img.shields.io/badge/licencia-GPLv3-366499)](LICENSE)
+
 [![Descargar el servidor para Windows x64 (ZIP)](docs/imagenes/descarga-windows.svg)](https://github.com/Fliparexx/AuraVR/releases/download/v0.4.7/AuraVR-v0.4.7-win-x64.zip)
 [![Descargar la app para Android ARM64 (APK)](docs/imagenes/descarga-android.svg)](https://github.com/Fliparexx/AuraVR/releases/download/v0.4.7/AuraVR-VIO-v0.4.7-android-arm64.apk)
 
@@ -15,7 +17,7 @@ Coloca tu teléfono en un visor Cardboard, escanea el QR de AuraVR y abre tu jue
 
 | 🎮 La imagen | 🖐️ Tus manos | 🧭 El visor |
 | --- | --- | --- |
-| Ajusta la transmisión H.264 hasta 4K, el bitrate y la nitidez. | La cámara trasera convierte cada mano en un mando independiente. Junta pulgar e índice para disparar y cierra el puño para agarrar. | Gira con el giroscopio del móvil. Para desplazarte, prueba la webcam del PC o usa OpenVINS con una calibración cámara–IMU válida. |
+| Elige H.264, HEVC o AV1 y ajusta la resolución hasta 4K, la tasa de bits y la nitidez. | La cámara trasera convierte cada mano en un mando independiente. Junta pulgar e índice para disparar y cierra el puño para agarrar. | Gira con el giroscopio del móvil. Para desplazarte, prueba la webcam del PC o usa OpenVINS con una calibración cámara–IMU válida. |
 
 ## Idiomas
 
@@ -76,7 +78,9 @@ Si solo falla la prueba de red, comprueba en el teléfono el QR actual. Un inter
 
 - **SteamVR directo.** El controlador entrega un cuadro estereoscópico del compositor. Los **3840 × 2160** abarcan ambos ojos, con **1920 × 2160** por ojo en el cuadro transmitido. Reinicia SteamVR desde AuraVR después de cambiar la resolución, los Hz, el FOV o la escala de render del visor.
 - **Juegos convencionales.** Elige monitor o ventana. Puedes duplicar la imagen para ambos ojos, simular profundidad con un desplazamiento horizontal o conservar una fuente SBS. La resolución de salida escala la imagen capturada. El modo ventana funciona mejor con juegos en modo ventana o sin bordes.
-- **Calidad.** El bitrate objetivo de H.264 admite de 10 a 250 Mbps. En **Ajustes del visor → Suavizar degradados** puedes comparar el efecto sobre cielos y zonas oscuras. El filtro también funciona en JPEG, cuya compresión se ajusta por separado con **Calidad JPEG**.
+- **Códec de video.** A partir de la compilación 0.4.8, el servidor ofrece H.264, HEVC (H.265), AV1 y JPEG. Para usar HEVC y AV1, actualiza el servidor y el APK, o abre el visor web del servidor actualizado por HTTPS. Las descargas de la versión 0.4.7 admiten H.264 y JPEG.
+- **Compatibilidad.** Empieza con H.264. Si tu PC y tu teléfono lo admiten, prueba HEVC. Compara los FPS y el tiempo de codificación antes de usar AV1 para jugar. La PC necesita un codificador de Windows Media Foundation y el visor necesita un decodificador WebCodecs compatible. Todos los visores conectados comparten la misma transmisión. Si el códec elegido falla o algún visor no lo admite, AuraVR intenta H.264 y después JPEG. El panel del servidor y las estadísticas del visor muestran el códec activo.
+- **Calidad.** H.264, HEVC y AV1 admiten una tasa objetivo de 10 a 250 Mbps. En **Ajustes del visor → Suavizar degradados** puedes comparar el efecto sobre cielos y zonas oscuras. El filtro también funciona en JPEG, cuya compresión se ajusta por separado con **Calidad JPEG**.
 - **Shinecon SC-G06.** En la PC, selecciona **Lentes y seguimiento → Perfil del visor → Shinecon SC-G06**. El perfil usa el QR óptico del fabricante. En el móvil, **Ajustes del visor** permite indicar la diagonal física de la pantalla. El valor inicial de 6,67 pulgadas corresponde al POCO X6 Pro. [Perfil de Shinecon](https://www.shinecon.com/news/vr-shinecon-qr-codes-g10-g04-g05-g06-g07-serie-85032053.html)
 - **Visor.** Ajusta el perfil de lente, IPD, escala y aberración cromática desde la PC. En el móvil puedes cambiar el método de seguimiento, desactivar la corrección de lente y girar la imagen.
 - **Nitidez.** Ajusta **Nitidez del visor** en **Video y captura** desde Windows. En el teléfono, toca la imagen y pulsa **Nitidez** para usar un ajuste local o volver a **Usar ajuste de la PC**. El panel muestra los píxeles que dibuja el visor. El perfil **2712 × 1220 (POCO X6 Pro)** ajusta la resolución de video a la pantalla de ese teléfono.
@@ -149,4 +153,8 @@ Usa Windows x64 con .NET 10 SDK y Zig. El script usa la copia de Zig incluida en
 
 La compilación genera `dist\AuraVR`. Para ejecutar esa distribución necesitas los runtimes **.NET 10 Desktop** y **ASP.NET Core 10** en Windows x64.
 
-Consulta los [avisos de dependencias](THIRD-PARTY-NOTICES.md).
+## Licencia
+
+El código propio de AuraVR se distribuye bajo la [GNU GPL versión 3](LICENSE) (`GPL-3.0-only`). Puedes usarlo, estudiarlo, modificarlo y compartirlo. Si distribuyes una compilación, conserva los avisos y facilita el código fuente correspondiente en las condiciones de la GPLv3.
+
+Consulta los [avisos de terceros y el permiso para WebView2](THIRD-PARTY-NOTICES.md) y las [instrucciones de compilación de Android](android/README.md).

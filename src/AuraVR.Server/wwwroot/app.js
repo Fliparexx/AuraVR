@@ -1,6 +1,7 @@
 import { localize, tr } from './i18n.mjs';
 import { readVioPairing } from './vio-pairing.mjs?v=2';
 import { AndroidViewerSocket } from './android-viewer-socket.mjs';
+import { videoNames, decoderConfig, codecFromKey, supportsVideo } from './video-codecs.mjs';
 import { HandTrial } from './hand-trial.mjs';
 
 await localize();
@@ -393,11 +394,16 @@ await localize();
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
-  // --- Video Decoder (WebCodecs H.264 Hardware + JPEG Fallback) ---
+  // --- Video Decoder (WebCodecs + JPEG) ---
   let decoder = null;
   let waitingForKeyframe = true;
   let configuredKey = '';
-  let h264Available = typeof VideoDecoder !== 'undefined' && typeof EncodedVideoChunk !== 'undefined';
+  let webCodecsAvailable = false;
+  let extraCodec = 0;
+  let activeCodec = 0;
+  let probeKey = '';
+  let probeVersion = 0;
+  let stalledSince = 0;
   let decodedWidth = 0;
   let decodedHeight = 0;
   let decodedCodec = '';
@@ -415,6 +421,7 @@ await localize();
   function resetDecoder() {
     if (decoder && decoder.state !== 'closed') decoder.close();
     decoder = null;
+    activeCodec = 0;
     configuredKey = '';
     waitingForKeyframe = true;
   }
@@ -427,25 +434,27 @@ await localize();
     }
   }
 
-  function avcCodecFromSps(data) {
-    for (let i = 0; i + 6 < data.length; i++) {
-      if (data[i] !== 0 || data[i + 1] !== 0) continue;
-      const nal = data[i + 2] === 1 ? i + 3
-        : data[i + 2] === 0 && data[i + 3] === 1 ? i + 4 : -1;
-      if (nal >= 0 && nal + 3 < data.length && (data[nal] & 31) === 7) {
-        return 'avc1.' + Array.from(data.subarray(nal + 1, nal + 4), b => b.toString(16).padStart(2, '0')).join('');
-      }
-    }
-    return null;
+  async function negotiateVideo(id, w, h) {
+    const key = [id, w, h].join(':');
+    if (!webCodecsAvailable || probeKey === key) return;
+    probeKey = key;
+    const version = ++probeVersion;
+    const supported = await supportsVideo(id, w, h);
+    if (version !== probeVersion || ws?.readyState !== WebSocket.OPEN) return;
+    const next = supported ? id : 0;
+    if (next === extraCodec) return;
+    extraCodec = next;
+    sendViewerCaps();
   }
 
-  function useJpeg(error) {
-    console.warn('H.264:', error);
+  function rejectVideo(id, error) {
+    console.warn(videoNames[id], error);
     resetDecoder();
-    h264Available = false;
-    if (ws?.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'caps', webcodecs: false }));
-    }
+    stalledSince = 0;
+    ++probeVersion;
+    extraCodec = 0;
+    if (id === 1) webCodecsAvailable = false;
+    if (ws?.readyState === WebSocket.OPEN) sendViewerCaps();
   }
 
   function showVideoFrame(frame, w, h, codec) {
@@ -474,29 +483,25 @@ await localize();
     });
   }
 
-  function configureH264(w, h, codec) {
+  function configureVideo(w, h, codec, id) {
     resetDecoder();
     configuredKey = `${w}x${h}:${codec}`;
+    activeCodec = id;
     const active = new VideoDecoder({
       output: (frame) => {
         if (decoder === active) {
-          queueVideoFrame(frame, frame.displayWidth, frame.displayHeight, 'H.264');
+          stalledSince = 0;
+          queueVideoFrame(frame, frame.displayWidth, frame.displayHeight, videoNames[id]);
         } else {
           frame.close();
         }
       },
       error: (error) => {
-        if (decoder === active) useJpeg(error);
+        if (decoder === active) rejectVideo(id, error);
       }
     });
     decoder = active;
-    decoder.configure({
-      codec,
-      codedWidth: w,
-      codedHeight: h,
-      hardwareAcceleration: 'prefer-hardware',
-      optimizeForLatency: true
-    });
+    decoder.configure(decoderConfig(codec, w, h));
   }
 
   function handleVideoPacket(buf) {
@@ -511,26 +516,34 @@ await localize();
     lens.width = w;
     lens.height = h;
 
-    if (codec === 1) {
-      if (!h264Available) return;
+    if (codec === 1 || codec === 4 || codec === 5) {
+      if (!webCodecsAvailable || (codec !== 1 && codec !== extraCodec)) return;
+      if (codec !== 1) {
+        // Some decoders accept configure() but never yield a frame.
+        if (!stalledSince) stalledSince = performance.now();
+        else if (performance.now() - stalledSince > 2500) {
+          rejectVideo(codec, 'Decoder stalled');
+          return;
+        }
+      } else stalledSince = 0;
       const isKey = (flags & 1) !== 0;
       if (isKey) {
-        const avcCodec = avcCodecFromSps(payload);
-        if (!avcCodec) {
+        const profile = codecFromKey(codec, payload);
+        if (!profile) {
           resetDecoder();
           requestKeyframe();
           return;
         }
         try {
-          if (decoder?.state !== 'configured' || configuredKey !== `${w}x${h}:${avcCodec}` || decoder.decodeQueueSize > 3) {
-            configureH264(w, h, avcCodec);
+          if (decoder?.state !== 'configured' || configuredKey !== `${w}x${h}:${profile}` || decoder.decodeQueueSize > 3) {
+            configureVideo(w, h, profile, codec);
           }
         } catch (error) {
-          useJpeg(error);
+          rejectVideo(codec, error);
           return;
         }
         waitingForKeyframe = false;
-      } else if (waitingForKeyframe || !decoder || decoder.decodeQueueSize > 3) {
+      } else if (waitingForKeyframe || !decoder || activeCodec !== codec || decoder.decodeQueueSize > 3) {
         resetDecoder();
         requestKeyframe();
         return;
@@ -542,16 +555,17 @@ await localize();
           data: payload
         }));
       } catch (error) {
-        useJpeg(error);
+        rejectVideo(codec, error);
       }
     } else if (codec === 2) {
       if (decoder) resetDecoder();
+      stalledSince = 0;
       if (jpegBusy) return;
       jpegBusy = true;
       const sourceSocket = ws;
       createImageBitmap(new Blob([payload], { type: 'image/jpeg' }))
         .then(bmp => {
-          if (ws === sourceSocket && ws.readyState === WebSocket.OPEN) {
+          if (ws === sourceSocket && ws.readyState === WebSocket.OPEN && !decoder) {
             queueVideoFrame(bmp, bmp.width, bmp.height, 'JPEG');
           } else {
             bmp.close();
@@ -1030,7 +1044,8 @@ await localize();
 
   // --- WebSocket Connection ---
   function sendViewerCaps() {
-    ws.send(JSON.stringify({ type: 'caps', webcodecs: h264Available, vioKey: vioPairing?.key }));
+    ws.send(JSON.stringify({ type: 'caps', webcodecs: webCodecsAvailable,
+      codecs: extraCodec ? [extraCodec] : [], vioKey: vioPairing?.key }));
   }
 
   function connectWebSocket() {
@@ -1044,7 +1059,11 @@ await localize();
 
     ws.onopen = () => {
       lastFrameAt = 0;
-      h264Available = typeof VideoDecoder !== 'undefined' && typeof EncodedVideoChunk !== 'undefined';
+      extraCodec = 0;
+      stalledSince = 0;
+      probeKey = '';
+      ++probeVersion;
+      webCodecsAvailable = typeof VideoDecoder !== 'undefined' && typeof EncodedVideoChunk !== 'undefined';
       setupStatus.textContent = tr('Conectado. Esperando video de la PC.');
       sendViewerCaps();
       if (sensorActive && lastOrientation) sendSensorEnuQuat(lastOrientation, performance.now());
@@ -1055,6 +1074,7 @@ await localize();
         try {
           const msg = JSON.parse(ev.data);
           if (msg.type === 'lens') {
+            negotiateVideo(msg.preferredCodec, msg.width, msg.height);
             timestampedPose = msg.timestampedPose === true;
             cameraOpticalPosition = msg.cameraOpticalPosition === true;
             vioAvailable = msg.spatialVio === true;
@@ -1094,7 +1114,7 @@ await localize();
       const buf = ev.data;
       if (buf.byteLength < 6) return;
       const pktType = new DataView(buf).getUint8(0);
-      if (pktType === 1 || pktType === 2) {
+      if (videoNames[pktType]) {
         handleVideoPacket(buf);
       } else if (pktType === 3) {
         handleAudioPacket(buf);
@@ -1106,6 +1126,7 @@ await localize();
 
     ws.onclose = () => {
       delivery = null;
+      ++probeVersion;
       resetDecoder();
       timestampedPose = false;
       cameraOpticalPosition = false;
@@ -1278,7 +1299,7 @@ await localize();
         : connected ? tr('Esperando video de la PC') : tr('Reconectando con la PC');
       if (connected) {
         setupStatus.textContent = !window.isSecureContext
-          ? tr('Para usar el giroscopio y H.264, abre el enlace HTTPS de la PC o usa localhost por USB ADB.')
+          ? tr('Para usar el giroscopio y los códecs de video, abre el enlace HTTPS de la PC o usa localhost por USB ADB.')
           : receiving ? hudStats.textContent : tr('Conectado. Esperando video de la PC.');
       }
     }

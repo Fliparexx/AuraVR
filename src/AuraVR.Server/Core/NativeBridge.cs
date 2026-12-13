@@ -104,7 +104,7 @@ public static class NativeBridge
     public static extern int AuraVR_Configure(
         int sourceMode, int monitorIndex, ulong targetHwnd,
         int targetW, int targetH, int fps, int bitrateBps,
-        int sbsMode, int useH264, int jpegQuality,
+        int sbsMode, int requestedCodec, int jpegQuality,
         float ipdMeters, float fovDegrees, float renderScale);
 
     [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]

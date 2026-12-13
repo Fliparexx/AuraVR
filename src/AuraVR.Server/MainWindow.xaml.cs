@@ -180,7 +180,8 @@ public partial class MainWindow : Window
         CmbFps.SelectedValue = _config.TargetFps.ToString();
         if (CmbFps.SelectedIndex < 0) CmbFps.SelectedValue = "60";
 
-        CmbCodec.SelectedIndex = _config.UseH264 ? 0 : 1;
+        CmbCodec.SelectedValue = _config.Codec.ToString();
+        if (CmbCodec.SelectedIndex < 0) CmbCodec.SelectedIndex = 0;
         SldBitrate.Value = _config.BitrateMbps;
         SldJpegQuality.Value = _config.JpegQuality;
         SldSharpness.Value = _config.ViewerSharpness;
@@ -434,7 +435,8 @@ public partial class MainWindow : Window
         if (CmbFps.SelectedItem is ComboBoxItem fpsItem && int.TryParse(fpsItem.Tag?.ToString(), out int fps))
             _config.TargetFps = fps;
 
-        _config.UseH264 = CmbCodec.SelectedIndex == 0;
+        if (Enum.TryParse<VideoCodec>(CmbCodec.SelectedValue?.ToString(), out var codec))
+            _config.Codec = codec;
         _config.BitrateMbps = (int)SldBitrate.Value;
         _config.JpegQuality = (int)SldJpegQuality.Value;
         _config.StreamAudio = ChkStreamAudio.IsChecked == true;

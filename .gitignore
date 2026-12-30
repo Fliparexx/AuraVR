@@ -16,3 +16,14 @@
 *.p12
 *.key
 *.log
+*.pdb
+*.bundle
+*.apk
+*.zip
+*.jks
+*.keystore
+*.pem
+*.csv
+*.mp4
+kalibr_*chain.yaml
+__pycache__/

@@ -21,3 +21,4 @@ $env:AURAVR_OPENVINS_MOBILE_PATH = $SourceRoot
 & (Join-Path $PSScriptRoot '../scripts/Prepare-HandModel.ps1')
 & (Join-Path $SourceRoot 'gradlew.bat') -p $PSScriptRoot ':app:assembleDebug' '--max-workers=2'
 if ($LASTEXITCODE -ne 0) { throw 'No se pudo compilar la aplicación Android.' }
+& (Join-Path $PSScriptRoot '../scripts/Check-Distribution.ps1') -OutputPath (Join-Path $PSScriptRoot 'app/build/outputs/apk/debug/app-debug.apk')

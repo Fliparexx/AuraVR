@@ -42,4 +42,11 @@ Copy-Item -LiteralPath "THIRD-PARTY-NOTICES.md" -Destination $OutDir -Force
 Copy-Item -LiteralPath "LICENSE" -Destination $OutDir -Force
 Copy-Item -LiteralPath "third_party" -Destination $OutDir -Recurse -Force
 
+# Keep symbols left by a previous build outside the distributable folder.
+$OldSymbols = Join-Path $OutDir "AuraVR.Server.pdb"
+if (Test-Path -LiteralPath $OldSymbols) {
+    Move-Item -LiteralPath $OldSymbols -Destination "build\AuraVR.Server.pdb" -Force
+}
+& "$Root\scripts\Check-Distribution.ps1" -OutputPath $OutDir
+
 Write-Host "=== Listo en $OutDir ===" -ForegroundColor Green

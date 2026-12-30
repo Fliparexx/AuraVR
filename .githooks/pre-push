@@ -1,0 +1,2 @@
+#!/bin/sh
+exec "$(git config --local --get auravr.python || echo python3)" scripts/check_privacy.py push

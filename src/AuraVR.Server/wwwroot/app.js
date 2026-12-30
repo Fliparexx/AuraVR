@@ -909,8 +909,8 @@ await localize();
     const previousNative = handCamera.useNative;
     const previousHandsAvailable = vioHandsAvailable;
     const messages = {
-      idle: tr('Inicia OpenVINS en AuraVR para Android.'),
-      initializing: tr('OpenVINS está inicializando.'),
+      idle: tr('Iniciar seguimiento') + ' · AuraVR Android',
+      initializing: tr('Preparando la cámara y los sensores…'),
       tracking: tr('Seguimiento posicional 6DoF activo.'),
       lost: tr('Posición perdida · seguimiento rotacional si el giroscopio está disponible.')
     };
@@ -938,7 +938,7 @@ await localize();
     const keepHands = native && nativeHandsRequested && vioHandsAvailable && cameraControllersAllowed;
     if (handCamera.active) handCamera.stop();
     handCamera.useNative = native;
-    trial.setMode(native ? tr('cámara de OpenVINS') : tr('cámara del visor'));
+    trial.setMode(native ? 'AuraVR Android' : tr('cámara del visor'));
     handCamera.handsEnabled = keepHands;
     resumeHands = keepHands && document.hidden;
     handLensControls.hidden = native;

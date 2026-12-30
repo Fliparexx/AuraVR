@@ -262,7 +262,7 @@ public final class ViewerActivity extends Activity {
 
     private final class ViewerChrome extends WebChromeClient {
         @Override public void onPermissionRequest(PermissionRequest request) {
-            if (!viewerOrigin(request.getOrigin()) ||
+            if (TrackingService.trackingActive || TrackingService.calibrating || !viewerOrigin(request.getOrigin()) ||
                 !Arrays.asList(request.getResources()).contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) {
                 request.deny();
                 return;
@@ -299,7 +299,8 @@ public final class ViewerActivity extends Activity {
         if (requestCode != CAMERA_PERMISSION || cameraRequest == null) return;
         PermissionRequest waiting = cameraRequest;
         cameraRequest = null;
-        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED)
+        if (!TrackingService.trackingActive && !TrackingService.calibrating &&
+                results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED)
             waiting.grant(new String[] {PermissionRequest.RESOURCE_VIDEO_CAPTURE});
         else waiting.deny();
     }

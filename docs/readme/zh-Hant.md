@@ -7,10 +7,10 @@
 
 <strong>用電腦跑遊戲，讓手機變成 VR 頭戴裝置。</strong>
 
-<strong>下載 · v0.4.7</strong> &nbsp; [更新說明](https://github.com/Fliparexx/AuraVR/releases/tag/v0.4.7) · [所有版本](https://github.com/Fliparexx/AuraVR/releases)
+<strong>下載 · v0.4.9</strong> &nbsp; [更新說明](https://github.com/Fliparexx/AuraVR/releases/tag/v0.4.9) · [所有版本](https://github.com/Fliparexx/AuraVR/releases)
 
-[![Windows 伺服器 x64 (ZIP)](../../docs/imagenes/descarga-windows.svg)](https://github.com/Fliparexx/AuraVR/releases/download/v0.4.7/AuraVR-v0.4.7-win-x64.zip)
-[![Android 應用程式 ARM64 (APK)](../../docs/imagenes/descarga-android.svg)](https://github.com/Fliparexx/AuraVR/releases/download/v0.4.7/AuraVR-VIO-v0.4.7-android-arm64.apk)
+[![Windows 伺服器 x64 (ZIP)](../../docs/imagenes/descarga-windows.svg)](https://github.com/Fliparexx/AuraVR/releases/download/v0.4.9/AuraVR-v0.4.9-win-x64.zip)
+[![Android 應用程式 ARM64 (APK)](../../docs/imagenes/descarga-android.svg)](https://github.com/Fliparexx/AuraVR/releases/download/v0.4.9/AuraVR-v0.4.9-android-arm64.apk)
 
 [畫面截圖](#screenshots) · [快速上手](#start) · [手勢操作](#gestures) · [網路攝影機與 6DoF](#tracking) · [建置](#build) · [授權條款](#license)
 
@@ -20,7 +20,7 @@
 
 | 🎮 畫面 | 🖐️ 雙手 | 🧭 頭部追蹤 |
 | --- | --- | --- |
-| 選擇 H.264、HEVC 或 AV1，調整最高達 4K 的解析度、位元速率和銳度。 | 後置相機把每隻手分別當作一個獨立控制器。拇指和食指捏合即可射擊，握拳即可抓取。 | 手機陀螺儀偵測旋轉。要追蹤位移，可以使用電腦網路攝影機，或使用已正確完成相機與 IMU 校正的 OpenVINS。 |
+| 選擇 H.264、HEVC 或 AV1，調整最高達 4K 的解析度、位元速率和銳度。 | 後置相機把每隻手分別當作一個獨立控制器。拇指和食指捏合即可射擊，握拳即可抓取。 | 手機陀螺儀偵測旋轉。要追蹤位移，可以使用電腦網路攝影機，或使用已正確完成相機與 IMU 校正的 OpenVINS。 **[ARCore](https://developers.google.com/ar/devices)** · 使用手機相機，無需電腦攝影機或校正檔案。 |
 
 ## 介面語言
 
@@ -40,7 +40,7 @@
 
 [![Windows 伺服器的解析度、位元速率、銳度和音訊設定](../../docs/imagenes/zh-Hant/servidor-windows.png)](../../docs/imagenes/zh-Hant/servidor-windows.png)
 
-在 Android 上輕觸「<strong>掃描電腦上的二維碼</strong>」即可透過 Wi-Fi 配對。也可以從這裡開啟檢視器或測試 6DoF 追蹤。下圖是 Android 模擬器中的 AuraVR 0.4.8。
+在 Android 上輕觸「<strong>掃描電腦上的二維碼</strong>」即可透過 Wi-Fi 配對。也可以從這裡開啟檢視器或測試 6DoF 追蹤。下圖是 Android 模擬器中的 AuraVR 0.4.9。
 
 <p align="center">
   <a href="../../docs/imagenes/zh-Hant/conexion-android.png"><img src="../../docs/imagenes/zh-Hant/conexion-android.png" width="320" alt="Android 首頁的 Wi-Fi 配對、檢視器和 6DoF 控制元件"></a>
@@ -85,13 +85,13 @@ try {
 
 - <strong>SteamVR 直連</strong> — 驅動程式傳送合成器產生的立體畫面。<strong>3840 × 2160</strong> 是雙眼合計的解析度，單眼為 <strong>1920 × 2160</strong>。調整頭戴裝置解析度、更新率、視角或算繪比例後，請從 AuraVR 重新啟動 SteamVR。
 - <strong>普通遊戲</strong> — 選擇螢幕或視窗。可以為雙眼複製同一畫面，透過水平偏移模擬深度，或保留原始左右並排（SBS）畫面。輸出解析度決定擷取畫面的縮放大小。擷取視窗時建議使用視窗模式或無邊框模式。
-- <strong>影片編碼</strong> — 從組建版本 0.4.8 開始，除了 H.264 和 JPEG，還支援 HEVC（H.265）和 AV1。請同時更新伺服器和 APK，或透過 HTTPS 開啟新版伺服器的網頁檢視器。下載版 0.4.7 支援 H.264 和 JPEG。
+- <strong>影片編碼</strong> — 從組建版本 0.4.8 開始，除了 H.264 和 JPEG，還支援 HEVC（H.265）和 AV1。請同時更新伺服器和 APK，或透過 HTTPS 開啟新版伺服器的網頁檢視器。
 - <strong>相容性</strong> — 先試 H.264。如果兩端都支援，再試 HEVC。用 AV1 玩遊戲前請比較影格率和編碼耗時。電腦需要 Windows Media Foundation 編碼器，檢視器需要相容的 WebCodecs 解碼器。所有檢視器共用同一影音串流。如果編碼失敗或某個檢視器不支援，AuraVR 會依次嘗試 H.264 和 JPEG。伺服器面板和檢視器的統計資訊會顯示實際編碼格式。
 - <strong>畫質</strong> — H.264、HEVC 和 AV1 的目標位元速率範圍是 10–250 Mbps。可以在天空或暗部場景下對比「<strong>頭顯設定 → 平滑漸變</strong>」的效果。該濾鏡也適用於 JPEG，壓縮品質可透過「<strong>JPEG 質量 (%)</strong>」個別調整。
 - <strong>Shinecon SC-G06</strong> — 在電腦上選擇「<strong>鏡片與追蹤 → 頭顯配置 → Shinecon SC-G06</strong>」。此設定檔使用廠商提供的光學 QR 碼。在手機的「<strong>頭顯設定</strong>」中輸入螢幕實際對角線尺寸。預設值 6.67 吋對應 POCO X6 Pro。 [Shinecon 光學設定檔](https://www.shinecon.com/news/vr-shinecon-qr-codes-g10-g04-g05-g06-g07-serie-85032053.html)
 - <strong>光學設定</strong> — 在電腦上調整鏡片設定檔、瞳距、縮放和色差。在手機上可以更換追蹤方式、關閉鏡片校正或旋轉畫面。
 - <strong>銳度</strong> — 在 Windows 的「<strong>影片與捕獲</strong>」中設定「<strong>銳度</strong>」。在手機上輕觸畫面，再輕觸「<strong>銳度</strong>」設定本機數值，或選擇「<strong>使用電腦設定</strong>」。面板會顯示實際算繪的畫素尺寸。預設 <strong>2712 × 1220 (POCO X6 Pro)</strong> 與該手機的螢幕解析度一致。
-- <strong>操作</strong> — 輕觸兩次或按 `Ctrl + Alt + R` 重新置中。在普通遊戲中按 `Ctrl + Alt + M` 切換陀螺儀滑鼠。使用 SteamVR 時，連線 AuraVR VIO 即可透過 Android 的攝影機和 IMU 追蹤位置。
+- <strong>操作</strong> — 輕觸兩次或按 `Ctrl + Alt + R` 重新置中。在普通遊戲中按 `Ctrl + Alt + M` 切換陀螺儀滑鼠。使用 SteamVR 時，連線 AuraVR 2K 即可透過 Android 的攝影機和 IMU 追蹤位置。
 - <strong>音訊</strong> — 開啟電腦音訊傳輸即可傳送 Windows 預設輸出的聲音。輕觸「<strong>進入 VR</strong>」開始播放。
 
 <a name="gestures"></a>
@@ -116,7 +116,7 @@ try {
 | 右手食指和中指擺出 V 字並保持半秒 | 系統（SteamVR 面板） |
 | 拇指放在食指根部 | 觸控拇指託 |
 
-兩個控制器各自獨立運作。某隻手離開畫面時，只會放開該手的按鍵。啟用 AuraVR VIO 後，控制器可使用 Android 相機的影格和拍攝時的 6DoF 位置與方向。手部深度仍為估計值。如果遊戲未自動指派按鍵，可在 SteamVR 的控制器設定中為 AuraVR 控制器綁定操作。
+兩個控制器各自獨立運作。某隻手離開畫面時，只會放開該手的按鍵。啟用 AuraVR 2K 後，控制器可使用 Android 相機的影格和拍攝時的 6DoF 位置與方向。手部深度仍為估計值。如果遊戲未自動指派按鍵，可在 SteamVR 的控制器設定中為 AuraVR 控制器綁定操作。
 
 <a name="tracking"></a>
 
@@ -126,9 +126,9 @@ try {
 
 1. 在 Windows 上選擇「<strong>SteamVR 直連 → SteamVR 與日誌 → 用電腦攝像頭追蹤身體</strong>」。面板使用 Microsoft Edge WebView2 和本機 MediaPipe Pose 模型。在啟動伺服器之前即可測試。
 2. 點選「<strong>啟用攝像頭</strong>」並授權。把筆記型電腦水平固定，使你下蹲時肩膀和髖部仍在畫面內。畫面中只能有一個人。
-3. 以公分為單位輸入攝影機到軀幹的初始水平距離，以及同側肩膀到髖部的長度。預設值僅作範例。如果 Android 上的 OpenVINS 正在執行，請先停止追蹤。點選「<strong>5 秒後重新居中並用於 SteamVR</strong>」，面對筆記型電腦並保持靜止，直到出現 XYZ 數值。
+3. 以公分為單位輸入攝影機到軀幹的初始水平距離，以及同側肩膀到髖部的長度。預設值僅作範例。如果 Android 上的 ARCore / OpenVINS 正在執行，請先停止追蹤。點選「<strong>5 秒後重新居中並用於 SteamVR</strong>」，面對筆記型電腦並保持靜止，直到出現 XYZ 數值。
 4. 沿每個軸移動一段已知距離。向右移動時 X 增大，下蹲時 Y 減小，靠近攝影機時 Z 減小。原地慢慢轉身，也試試背對鏡頭。如果數值跳動明顯或追蹤中斷，請檢查取景、光線和測量值。
-5. 保持面板開啟，連接頭戴裝置。面對筆記型電腦，輕觸螢幕兩下或按 `Ctrl + Alt + R` 重新置中。要切回 OpenVINS，請在面板中點選「<strong>停止</strong>」，然後在 Android 上重新啟動追蹤。校正檔案與電腦網路攝影機設定互相獨立。
+5. 保持面板開啟，連接頭戴裝置。面對筆記型電腦，輕觸螢幕兩下或按 `Ctrl + Alt + R` 重新置中。要切回 ARCore / OpenVINS，請在面板中點選「<strong>停止</strong>」，然後在 Android 上重新啟動追蹤。校正檔案與電腦網路攝影機設定互相獨立。
 
 手機測量旋轉。攝影機根據雙肩中點和軀幹在畫面中的大小估計位移。側身、傾斜或遮擋髖部可能影響深度或中斷追蹤。看不到軀幹時，AuraVR 會保持最後的位置並繼續使用陀螺儀。面板會提示追蹤遺失，重新偵測到身體後，畫面會逐漸跟上動作。影像在電腦本機處理。
 
@@ -151,11 +151,13 @@ try {
 
 更新 Windows 驅動程式後重新啟動 SteamVR。如果遊戲支援全身追蹤（FBT），請啟用該功能，按提示校正虛擬化身，並在需要時指派上述追蹤器識別碼。各遊戲自行決定哪些部位會動。單一攝影機只能估算四肢的深度和方向。
 
-### Android 上的 OpenVINS
+### Android 上的 ARCore & OpenVINS
 
-AuraVR VIO 使用 OpenVINS 整合後置相機、加速度計和陀螺儀的資料。在應用程式中掃描連線用的 QR 碼即可透過 Wi-Fi 使用。6DoF 需要符合手機與擷取設定的相機和 IMU 校正資料。請把手機裝進頭戴裝置，再另外測量並儲存相機相對於雙眼的偏移量。 [安裝、校正與測試](../../docs/seguimiento-6dof.md)
+**[ARCore](https://developers.google.com/ar/devices)** · 使用手機相機，無需電腦攝影機或校正檔案。 6DoF 追蹤 → ARCore → 在此手機上測試追蹤
 
-Windows「<strong>SteamVR 與日誌</strong>」中的「<strong>位置追蹤 (6DoF)</strong>」可在使用過程中控制 OpenVINS。在 Android 上，無論是否啟用 6DoF，都可透過「<strong>開啟 VR 檢視</strong>」在應用程式內檢視遊戲。也可以使用 Chrome。
+**OpenVINS** · AuraVR 2K 使用 OpenVINS 整合後置相機、加速度計和陀螺儀的資料。在應用程式中掃描連線用的 QR 碼即可透過 Wi-Fi 使用。6DoF 需要符合手機與擷取設定的相機和 IMU 校正資料。請把手機裝進頭戴裝置，再另外測量並儲存相機相對於雙眼的偏移量。 [安裝、校正與測試](../../docs/seguimiento-6dof.md)
+
+Windows「<strong>SteamVR 與日誌</strong>」中的「<strong>位置追蹤 (6DoF)</strong>」可在使用過程中控制 ARCore / OpenVINS。在 Android 上，無論是否啟用 6DoF，都可透過「<strong>開啟 VR 檢視</strong>」在應用程式內檢視遊戲。也可以使用 Chrome。
 
 使用兩部相機擷取立體影像的功能仍在研究中，供未來版本參考。 [POCO X6 Pro 的 Camera2 報告](../../docs/estereo-poco-x6-pro.md)
 

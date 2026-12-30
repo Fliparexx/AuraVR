@@ -611,5 +611,16 @@
   "regreso": "返回",
   "profundidad": "深度",
   "muestras)": "個樣本)",
-  "No se pudo inicializar DirectX 11 / Media Foundation.": "無法初始化 DirectX 11 / Media Foundation。"
+  "No se pudo inicializar DirectX 11 / Media Foundation.": "無法初始化 DirectX 11 / Media Foundation。",
+  "Comprobando ARCore…": "正在檢查 ARCore…",
+  "Este teléfono no admite ARCore. Puedes usar OpenVINS.": "此手機不支援 ARCore。你可以使用 OpenVINS。",
+  "No se pudo verificar la compatibilidad. Toca ARCore para reintentar.": "無法檢查相容性。輕觸 ARCore 重試。",
+  "Usa la cámara del teléfono sin webcam ni archivos de calibración.": "使用手機相機，無需電腦攝影機或校正檔案。",
+  "OpenVINS necesita los dos archivos de calibración.": "OpenVINS 需要兩個校正檔案。",
+  "Instala o actualiza Google Play Services para RA.": "請安裝或更新 Google Play AR 服務。",
+  "ARCore no pudo iniciar la cámara.": "ARCore 無法啟動相機。",
+  "Mueve el teléfono lentamente para reconocer la habitación.": "緩慢移動手機以掃描房間。",
+  "Google Play Services para RA recopila y procesa datos para ofrecer ARCore. Más información": "Google Play AR 服務會收集和處理資料以提供 ARCore。瞭解詳情",
+  "Enciende más luces.": "請增加照明。",
+  "Apunta a una zona con más detalles.": "請將鏡頭對準細節較多的區域。"
 }

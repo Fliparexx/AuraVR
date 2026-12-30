@@ -7,10 +7,10 @@
 
 **Your PC runs the game. Your phone becomes the headset.**
 
-**Download · v0.4.7** &nbsp; [Release notes](https://github.com/Fliparexx/AuraVR/releases/tag/v0.4.7) · [All releases](https://github.com/Fliparexx/AuraVR/releases)
+**Download · v0.4.9** &nbsp; [Release notes](https://github.com/Fliparexx/AuraVR/releases/tag/v0.4.9) · [All releases](https://github.com/Fliparexx/AuraVR/releases)
 
-[![Windows server x64 (ZIP)](docs/imagenes/descarga-windows.svg)](https://github.com/Fliparexx/AuraVR/releases/download/v0.4.7/AuraVR-v0.4.7-win-x64.zip)
-[![Android app ARM64 (APK)](docs/imagenes/descarga-android.svg)](https://github.com/Fliparexx/AuraVR/releases/download/v0.4.7/AuraVR-VIO-v0.4.7-android-arm64.apk)
+[![Windows server x64 (ZIP)](docs/imagenes/descarga-windows.svg)](https://github.com/Fliparexx/AuraVR/releases/download/v0.4.9/AuraVR-v0.4.9-win-x64.zip)
+[![Android app ARM64 (APK)](docs/imagenes/descarga-android.svg)](https://github.com/Fliparexx/AuraVR/releases/download/v0.4.9/AuraVR-v0.4.9-android-arm64.apk)
 
 [Screenshots](#screenshots) · [Quick start](#start) · [Hand gestures](#gestures) · [Webcam and 6DoF](#tracking) · [Build](#build) · [License](#license)
 
@@ -20,7 +20,7 @@ Scan the AuraVR QR code, slide your phone into a Cardboard headset and launch a 
 
 | 🎮 Video | 🖐️ Hands | 🧭 Head tracking |
 | --- | --- | --- |
-| Choose H.264, HEVC or AV1. Adjust resolution up to 4K, bitrate and sharpness. | The rear camera tracks each hand as a separate controller. Pinch your thumb and index finger to fire or make a fist to grab. | The phone’s gyroscope tracks rotation. For position, use the PC webcam or OpenVINS with a valid camera–IMU calibration. |
+| Choose H.264, HEVC or AV1. Adjust resolution up to 4K, bitrate and sharpness. | The rear camera tracks each hand as a separate controller. Pinch your thumb and index finger to fire or make a fist to grab. | The phone’s gyroscope tracks rotation. For position, use the PC webcam or OpenVINS with a valid camera–IMU calibration. **[ARCore](https://developers.google.com/ar/devices)** · Use your phone camera without a webcam or calibration files. |
 
 ## Interface languages
 
@@ -40,7 +40,7 @@ On Windows, choose the resolution, frame rate and sharpness before starting the 
 
 [![Windows server with resolution, bitrate, sharpness and audio settings](docs/imagenes/en/servidor-windows.png)](docs/imagenes/en/servidor-windows.png)
 
-On Android, tap **Scan PC QR code** to pair over Wi-Fi. You can also open the viewer or test 6DoF tracking here. This screenshot shows AuraVR 0.4.8 on an Android emulator.
+On Android, tap **Scan PC QR code** to pair over Wi-Fi. You can also open the viewer or test 6DoF tracking here. This screenshot shows AuraVR 0.4.9 on an Android emulator.
 
 <p align="center">
   <a href="docs/imagenes/en/conexion-android.png"><img src="docs/imagenes/en/conexion-android.png" width="320" alt="Android home screen with Wi-Fi pairing, viewer and 6DoF controls"></a>
@@ -85,13 +85,13 @@ If only the network test fails, try the current QR code on the phone. An interme
 
 - **Direct SteamVR** — The driver sends a stereo frame from the compositor. **3840 × 2160** covers both eyes, **1920 × 2160** per eye. Restart SteamVR from AuraVR after changing headset resolution, refresh rate, field of view or render scale.
 - **Non-VR games** — Select a monitor or window. Duplicate the picture for both eyes, simulate depth with a horizontal offset or keep a side-by-side (SBS) source. Output resolution scales the captured image. Window capture works best in windowed or borderless mode.
-- **Video codecs** — Build 0.4.8 adds HEVC (H.265) and AV1 to H.264 and JPEG. Update both the server and APK or open the updated server’s web viewer over HTTPS. The 0.4.7 downloads support H.264 and JPEG.
+- **Video codecs** — Build 0.4.8 adds HEVC (H.265) and AV1 to H.264 and JPEG. Update both the server and APK or open the updated server’s web viewer over HTTPS.
 - **Compatibility** — Start with H.264. Try HEVC if both devices support it. Compare FPS and encoding time before using AV1 in a game. The PC needs a Windows Media Foundation encoder and the viewer needs a compatible WebCodecs decoder. All viewers share one stream. If encoding fails or a viewer lacks support, AuraVR tries H.264, then JPEG. Check the active codec on the server panel or in viewer stats.
 - **Quality** — Set a target of 10–250 Mbps for H.264, HEVC or AV1. Try **Headset settings → Smooth gradients** on skies and dark scenes. The filter also works with JPEG, which has its own **JPEG quality (%)** slider.
 - **Shinecon SC-G06** — On the PC select **Lenses and tracking → Headset profile → Shinecon SC-G06**. The profile uses the manufacturer’s optical QR code. Enter the physical screen diagonal under **Headset settings** on the phone. The default of 6.67 inches matches the POCO X6 Pro. [Shinecon profile](https://www.shinecon.com/news/vr-shinecon-qr-codes-g10-g04-g05-g06-g07-serie-85032053.html)
 - **Optics** — Adjust the lens profile, IPD, scale and chromatic aberration on the PC. On the phone, switch tracking methods, disable lens correction or rotate the image.
 - **Sharpness** — Set **Headset sharpness** under **Video and capture** on Windows. On the phone, tap the picture, then **Sharpness** to override it or select **Use PC setting**. The panel shows the rendered pixel dimensions. The **2712 × 1220 (POCO X6 Pro)** preset matches that phone’s display.
-- **Controls** — Double-tap or press `Ctrl + Alt + R` to recenter. Toggle gyroscope mouse control in non-VR games with `Ctrl + Alt + M`. In SteamVR, connect AuraVR VIO for position tracking with the Android camera and IMU.
+- **Controls** — Double-tap or press `Ctrl + Alt + R` to recenter. Toggle gyroscope mouse control in non-VR games with `Ctrl + Alt + M`. In SteamVR, connect AuraVR 2K for position tracking with the Android camera and IMU.
 - **Audio** — Enable PC audio to stream the default Windows output. Tap **Enter VR** to start playback.
 
 <a name="gestures"></a>
@@ -116,7 +116,7 @@ If only the network test fails, try the current QR code on the phone. An interme
 | Hold a V with the right index and middle fingers for half a second | System (SteamVR dashboard) |
 | Rest your thumb at the base of your index finger | Thumb rest touch |
 
-Each controller works independently. Losing one hand releases only its buttons. With AuraVR VIO, controllers can use Android camera frames and the matching 6DoF pose at capture time. Hand depth remains approximate. If a game has no automatic bindings, map the AuraVR controller actions in SteamVR settings.
+Each controller works independently. Losing one hand releases only its buttons. With AuraVR 2K, controllers can use Android camera frames and the matching 6DoF pose at capture time. Hand depth remains approximate. If a game has no automatic bindings, map the AuraVR controller actions in SteamVR settings.
 
 <a name="tracking"></a>
 
@@ -126,9 +126,9 @@ Each controller works independently. Losing one hand releases only its buttons. 
 
 1. On Windows choose **SteamVR direct → SteamVR and logs → Body tracking with PC webcam**. The panel uses Microsoft Edge WebView2 and a local MediaPipe Pose model. You can test it before starting the server.
 2. Click **Enable camera** and grant access. Keep the laptop level and stationary. Frame your shoulders and hips so both stay visible when you crouch. Only one person should be in view.
-3. Enter the initial horizontal distance from camera to torso and the shoulder-to-hip length on the same side in centimeters. The defaults are examples. Stop OpenVINS tracking on Android if running. Click **Center in 5 seconds and use in SteamVR**, face the laptop and stand still until XYZ values appear.
+3. Enter the initial horizontal distance from camera to torso and the shoulder-to-hip length on the same side in centimeters. The defaults are examples. Stop ARCore / OpenVINS tracking on Android if running. Click **Center in 5 seconds and use in SteamVR**, face the laptop and stand still until XYZ values appear.
 4. Move a known distance along each axis. X increases to your right, Y decreases when you crouch and Z decreases as you approach the camera. Slowly turn in place, including facing away. If readings drift or tracking drops, check framing, lighting and measurements.
-5. Leave the panel open, connect the viewer and face the laptop. Double-tap or press `Ctrl + Alt + R` to recenter. To switch back to OpenVINS, click **Stop** and restart tracking on Android. Webcam settings are independent of your calibration files.
+5. Leave the panel open, connect the viewer and face the laptop. Double-tap or press `Ctrl + Alt + R` to recenter. To switch back to ARCore / OpenVINS, click **Stop** and restart tracking on Android. Webcam settings are independent of your calibration files.
 
 The phone measures rotation. The webcam estimates motion from the midpoint between your shoulders and the apparent size of your torso. Turning sideways, leaning or hiding your hips can affect depth or interrupt tracking. If the torso disappears, AuraVR holds the last position and keeps the gyroscope active. The panel reports the loss and eases back into tracking. Images stay on the PC.
 
@@ -151,11 +151,13 @@ Enable **Hands from phone only** to prevent this handoff while keeping webcam bo
 
 Restart SteamVR after updating the Windows driver. For games with full-body tracking (FBT), enable it, calibrate your avatar as directed and assign the tracker IDs above if asked. Each game decides which body parts to animate. A single camera can only estimate limb depth and orientation.
 
-### OpenVINS on Android
+### ARCore & OpenVINS on Android
 
-AuraVR VIO uses OpenVINS to combine a rear camera, accelerometer and gyroscope. Scan the connection QR code in the app to play over Wi-Fi. 6DoF requires a valid camera–IMU calibration for the phone and capture settings. Measure and save the camera-to-eye offset separately with the phone in the headset. [Setup, calibration and testing](docs/seguimiento-6dof.md)
+**[ARCore](https://developers.google.com/ar/devices)** · Use your phone camera without a webcam or calibration files. 6DoF tracking → ARCore → Test tracking on this phone
 
-Use **Position tracking (6DoF)** under **SteamVR and logs** on Windows to control OpenVINS during a session. On Android, **Open viewer** shows the game in the app with or without 6DoF. You can also use Chrome.
+**OpenVINS** · AuraVR 2K uses OpenVINS to combine a rear camera, accelerometer and gyroscope. Scan the connection QR code in the app to play over Wi-Fi. 6DoF requires a valid camera–IMU calibration for the phone and capture settings. Measure and save the camera-to-eye offset separately with the phone in the headset. [Setup, calibration and testing](docs/seguimiento-6dof.md)
+
+Use **Position tracking (6DoF)** under **SteamVR and logs** on Windows to control ARCore / OpenVINS during a session. On Android, **Open viewer** shows the game in the app with or without 6DoF. You can also use Chrome.
 
 Dual-camera stereo capture is a subject of research for a future version. [POCO X6 Pro Camera2 report](docs/estereo-poco-x6-pro.md)
 

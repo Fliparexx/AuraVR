@@ -7,10 +7,10 @@
 
 <strong>PC でゲームを動かし、スマートフォンを VR ヘッドセットに。</strong>
 
-<strong>ダウンロード · v0.4.7</strong> &nbsp; [更新内容](https://github.com/Fliparexx/AuraVR/releases/tag/v0.4.7) · [すべてのリリース](https://github.com/Fliparexx/AuraVR/releases)
+<strong>ダウンロード · v0.4.9</strong> &nbsp; [更新内容](https://github.com/Fliparexx/AuraVR/releases/tag/v0.4.9) · [すべてのリリース](https://github.com/Fliparexx/AuraVR/releases)
 
-[![Windows サーバー x64 (ZIP)](../../docs/imagenes/descarga-windows.svg)](https://github.com/Fliparexx/AuraVR/releases/download/v0.4.7/AuraVR-v0.4.7-win-x64.zip)
-[![Android アプリ ARM64 (APK)](../../docs/imagenes/descarga-android.svg)](https://github.com/Fliparexx/AuraVR/releases/download/v0.4.7/AuraVR-VIO-v0.4.7-android-arm64.apk)
+[![Windows サーバー x64 (ZIP)](../../docs/imagenes/descarga-windows.svg)](https://github.com/Fliparexx/AuraVR/releases/download/v0.4.9/AuraVR-v0.4.9-win-x64.zip)
+[![Android アプリ ARM64 (APK)](../../docs/imagenes/descarga-android.svg)](https://github.com/Fliparexx/AuraVR/releases/download/v0.4.9/AuraVR-v0.4.9-android-arm64.apk)
 
 [スクリーンショット](#screenshots) · [クイックスタート](#start) · [ハンドジェスチャー](#gestures) · [ウェブカメラと 6DoF](#tracking) · [ビルド](#build) · [ライセンス](#license)
 
@@ -20,7 +20,7 @@ AuraVR の QR コードを読み取り、スマートフォンを Cardboard ヘ�
 
 | 🎮 映像 | 🖐️ 手の操作 | 🧭 ヘッドトラッキング |
 | --- | --- | --- |
-| H.264、HEVC、AV1 から選び、最大 4K の解像度、ビットレート、鮮明さを調整します。 | 背面カメラで左右の手を個別のコントローラーとして認識します。親指と人差し指を合わせると発射、拳を握るとつかむ操作になります。 | 回転はスマートフォンのジャイロで検出します。位置の追跡には PC のウェブカメラか、カメラと IMU を正しく校正した OpenVINS を使います。 |
+| H.264、HEVC、AV1 から選び、最大 4K の解像度、ビットレート、鮮明さを調整します。 | 背面カメラで左右の手を個別のコントローラーとして認識します。親指と人差し指を合わせると発射、拳を握るとつかむ操作になります。 | 回転はスマートフォンのジャイロで検出します。位置の追跡には PC のウェブカメラか、カメラと IMU を正しく校正した OpenVINS を使います。 **[ARCore](https://developers.google.com/ar/devices)** · スマートフォンのカメラを使います。ウェブカメラや校正ファイルは不要です。 |
 
 ## 表示言語
 
@@ -40,7 +40,7 @@ Windows ではサーバー起動前に解像度、FPS、鮮明さを設定でき
 
 [![解像度、ビットレート、鮮明さ、音声の設定がある Windows サーバー](../../docs/imagenes/ja/servidor-windows.png)](../../docs/imagenes/ja/servidor-windows.png)
 
-Android では「<strong>PC の QR コードをスキャン</strong>」をタップして Wi-Fi でペアリングします。この画面からビューアーを開いたり、6DoF をテストしたりできます。画像は Android エミュレーター上の AuraVR 0.4.8 です。
+Android では「<strong>PC の QR コードをスキャン</strong>」をタップして Wi-Fi でペアリングします。この画面からビューアーを開いたり、6DoF をテストしたりできます。画像は Android エミュレーター上の AuraVR 0.4.9 です。
 
 <p align="center">
   <a href="../../docs/imagenes/ja/conexion-android.png"><img src="../../docs/imagenes/ja/conexion-android.png" width="320" alt="Wi-Fi 接続、ビューアー、6DoF の操作ができる Android ホーム画面"></a>
@@ -85,13 +85,13 @@ try {
 
 - <strong>SteamVR 直接出力</strong> — ドライバーはコンポジターの立体映像を送ります。<strong>3840 × 2160</strong> は両目の合計で、片目は <strong>1920 × 2160</strong> です。解像度、リフレッシュレート、視野角、描画倍率を変えたら AuraVR から SteamVR を再起動します。
 - <strong>通常のゲーム</strong> — モニターまたはウィンドウを選びます。両目に同じ画像を表示する、左右にずらして奥行きを表現する、元の左右並列映像（SBS）を維持する方法があります。出力解像度に合わせて拡大縮小します。ウィンドウの取り込みにはウィンドウモードかボーダーレスが適しています。
-- <strong>映像コーデック</strong> — ビルド 0.4.8 では H.264 と JPEG に HEVC（H.265）と AV1 が加わります。サーバーと APK を更新するか、更新済みサーバーのウェブビューアーを HTTPS で開いてください。配布版 0.4.7 は H.264 と JPEG に対応します。
+- <strong>映像コーデック</strong> — ビルド 0.4.8 では H.264 と JPEG に HEVC（H.265）と AV1 が加わります。サーバーと APK を更新するか、更新済みサーバーのウェブビューアーを HTTPS で開いてください。
 - <strong>互換性</strong> — まず H.264 を使い、両端末が対応していれば HEVC を試します。AV1 で遊ぶ前に FPS とエンコード時間を比較してください。PC には Windows Media Foundation のエンコーダー、ビューアーには対応する WebCodecs デコーダーが必要です。全端末が同じ映像を受信します。処理に失敗した場合や非対応端末がある場合、H.264、JPEG の順で試します。使用中のコーデックはサーバーとビューアーの統計に表示されます。
 - <strong>画質</strong> — H.264、HEVC、AV1 の目標値は 10～250 Mbps です。空や暗い場面で「<strong>ヘッドセット設定 → グラデーションを滑らかにする</strong>」を試してください。JPEG でも有効で、圧縮は「<strong>JPEG 画質 (%)</strong>」で別途調整できます。
 - <strong>Shinecon SC-G06</strong> — PC で「<strong>レンズとトラッキング → ヘッドセット設定 → Shinecon SC-G06</strong>」を選びます。メーカーの光学設定用 QR コードに基づいたプロファイルです。スマートフォンの「<strong>ヘッドセット設定</strong>」に画面の実際の対角寸法を入力します。初期値の 6.67 インチは POCO X6 Pro 用です。 [Shinecon プロファイル](https://www.shinecon.com/news/vr-shinecon-qr-codes-g10-g04-g05-g06-g07-serie-85032053.html)
 - <strong>光学設定</strong> — PC でレンズプロファイル、瞳孔間距離、倍率、色収差を調整します。スマートフォンでは追跡方式の変更、レンズ補正の無効化、画像の回転ができます。
 - <strong>鮮明さ</strong> — Windows の「<strong>映像とキャプチャ</strong>」で「<strong>シャープネス</strong>」を設定します。スマートフォンでは画像をタップし、「<strong>シャープネス</strong>」で独自の値を指定するか「<strong>PC の設定を使用</strong>」を選びます。パネルには描画ピクセル数が表示されます。<strong>2712 × 1220 (POCO X6 Pro)</strong> はその機種の画面に合わせた設定です。
-- <strong>操作</strong> — ダブルタップか `Ctrl + Alt + R` で中心を合わせます。通常のゲームでは `Ctrl + Alt + M` でジャイロマウスを切り替えます。SteamVR では AuraVR VIO を接続すると Android のカメラと IMU で位置を追跡できます。
+- <strong>操作</strong> — ダブルタップか `Ctrl + Alt + R` で中心を合わせます。通常のゲームでは `Ctrl + Alt + M` でジャイロマウスを切り替えます。SteamVR では AuraVR 2K を接続すると Android のカメラと IMU で位置を追跡できます。
 - <strong>音声</strong> — PC 音声を有効にすると Windows の既定の出力が配信されます。「<strong>VR を開始</strong>」で再生を開始します。
 
 <a name="gestures"></a>
@@ -116,7 +116,7 @@ try {
 | 右手の人差し指と中指で V 字を 0.5 秒保つ | システム（SteamVR ダッシュボード） |
 | 親指を人差し指の付け根に置く | 親指レストのタッチ |
 
-左右は独立して動作し、見失った手のボタンだけが解除されます。AuraVR VIO では Android カメラのフレームと撮影時点の 6DoF 位置・姿勢を利用できます。手の奥行きは推定値です。自動割り当てがない場合は SteamVR の設定で AuraVR コントローラーの操作を割り当ててください。
+左右は独立して動作し、見失った手のボタンだけが解除されます。AuraVR 2K では Android カメラのフレームと撮影時点の 6DoF 位置・姿勢を利用できます。手の奥行きは推定値です。自動割り当てがない場合は SteamVR の設定で AuraVR コントローラーの操作を割り当ててください。
 
 <a name="tracking"></a>
 
@@ -126,9 +126,9 @@ try {
 
 1. Windows で「<strong>SteamVR 直接出力 → SteamVR とログ → PC カメラで全身を追跡</strong>」を選びます。パネルは Microsoft Edge WebView2 とローカルの MediaPipe Pose モデルを使います。サーバーの起動前にもテストできます。
 2. 「<strong>カメラを起動</strong>」をクリックしてアクセスを許可します。ノート PC は水平に固定し、しゃがんでも肩と腰が映るようにします。画面内には 1 人だけ入ってください。
-3. カメラから胴体までの最初の水平距離と、同じ側の肩から腰までの長さを cm で入力します。初期値は例です。Android で OpenVINS が動いていれば停止します。「<strong>5秒後に中央を設定し SteamVR で使用</strong>」を押し、ノート PC に向かって XYZ が出るまで静止します。
+3. カメラから胴体までの最初の水平距離と、同じ側の肩から腰までの長さを cm で入力します。初期値は例です。Android で ARCore / OpenVINS が動いていれば停止します。「<strong>5秒後に中央を設定し SteamVR で使用</strong>」を押し、ノート PC に向かって XYZ が出るまで静止します。
 4. 各軸に沿って決まった距離を移動します。右に動くと X が増え、しゃがむと Y が減り、カメラに近づくと Z が減ります。その場でゆっくり回り、背中を向けた場合も試します。値が大きく変わったり追跡が切れたりしたら、画角、照明、寸法を確認します。
-5. パネルを開いたままヘッドセットを接続し、ノート PC に向かってダブルタップか `Ctrl + Alt + R` で中心を合わせます。OpenVINS に戻すときは「<strong>停止</strong>」を押し Android で追跡を再開します。校正ファイルはウェブカメラとは別です。
+5. パネルを開いたままヘッドセットを接続し、ノート PC に向かってダブルタップか `Ctrl + Alt + R` で中心を合わせます。ARCore / OpenVINS に戻すときは「<strong>停止</strong>」を押し Android で追跡を再開します。校正ファイルはウェブカメラとは別です。
 
 スマートフォンが回転を測り、ウェブカメラが両肩の中点と胴体の見かけの大きさから移動を推定します。横を向いたり傾いたり腰が隠れたりすると、奥行きがずれるか追跡が途切れます。胴体を見失うと最後の位置を保持し、ジャイロは動作し続けます。パネルに状態が表示され、復帰時は徐々に動きが戻ります。画像は PC 内で処理されます。
 
@@ -151,11 +151,13 @@ PC はカメラ、2 つの測定値、腕と脚の設定を記憶します。場
 
 Windows ドライバーの更新後は SteamVR を再起動してください。全身追跡（FBT）対応ゲームでは機能を有効にし、指示に従ってアバターを校正し、必要なら上記 ID を割り当てます。動く部位はゲーム次第です。単眼カメラによる手足の奥行きと向きは推定値です。
 
-### Android の OpenVINS
+### Android の ARCore & OpenVINS
 
-AuraVR VIO は OpenVINS で背面カメラ、加速度センサー、ジャイロのデータを統合します。アプリで接続用 QR コードを読み取ると Wi-Fi で使えます。6DoF には端末と撮影設定に合ったカメラと IMU の校正が必要です。カメラと目の位置のずれは装着状態で別途測定して保存します。 [導入、校正、テスト](../../docs/seguimiento-6dof.md)
+**[ARCore](https://developers.google.com/ar/devices)** · スマートフォンのカメラを使います。ウェブカメラや校正ファイルは不要です。 6DoF トラッキング → ARCore → このスマートフォンでトラッキングをテスト
 
-Windows の「<strong>SteamVR とログ</strong>」にある「<strong>位置トラッキング（6DoF）</strong>」でセッション中の OpenVINS を制御します。Android の「<strong>VR ビューを開く</strong>」で 6DoF の有無にかかわらずアプリ内にゲームが表示されます。Chrome も使えます。
+**OpenVINS** · AuraVR 2K は OpenVINS で背面カメラ、加速度センサー、ジャイロのデータを統合します。アプリで接続用 QR コードを読み取ると Wi-Fi で使えます。6DoF には端末と撮影設定に合ったカメラと IMU の校正が必要です。カメラと目の位置のずれは装着状態で別途測定して保存します。 [導入、校正、テスト](../../docs/seguimiento-6dof.md)
+
+Windows の「<strong>SteamVR とログ</strong>」にある「<strong>位置トラッキング（6DoF）</strong>」でセッション中の ARCore / OpenVINS を制御します。Android の「<strong>VR ビューを開く</strong>」で 6DoF の有無にかかわらずアプリ内にゲームが表示されます。Chrome も使えます。
 
 カメラ 2 台でのステレオ撮影は将来の機能として検討中です。 [POCO X6 Pro の Camera2 調査](../../docs/estereo-poco-x6-pro.md)
 

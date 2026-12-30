@@ -611,5 +611,16 @@
   "regreso": "再検出",
   "profundidad": "奥行き",
   "muestras)": "サンプル)",
-  "No se pudo inicializar DirectX 11 / Media Foundation.": "DirectX 11 / Media Foundation を初期化できませんでした。"
+  "No se pudo inicializar DirectX 11 / Media Foundation.": "DirectX 11 / Media Foundation を初期化できませんでした。",
+  "Comprobando ARCore…": "ARCore を確認中…",
+  "Este teléfono no admite ARCore. Puedes usar OpenVINS.": "このスマートフォンは ARCore 非対応です。OpenVINS を利用できます。",
+  "No se pudo verificar la compatibilidad. Toca ARCore para reintentar.": "互換性を確認できません。ARCore をタップして再試行してください。",
+  "Usa la cámara del teléfono sin webcam ni archivos de calibración.": "スマートフォンのカメラを使います。ウェブカメラや校正ファイルは不要です。",
+  "OpenVINS necesita los dos archivos de calibración.": "OpenVINS には 2 つの校正ファイルが必要です。",
+  "Instala o actualiza Google Play Services para RA.": "Google Play 開発者サービス（AR）をインストールまたは更新してください。",
+  "ARCore no pudo iniciar la cámara.": "ARCore でカメラを起動できません。",
+  "Mueve el teléfono lentamente para reconocer la habitación.": "スマートフォンをゆっくり動かして部屋をスキャンしてください。",
+  "Google Play Services para RA recopila y procesa datos para ofrecer ARCore. Más información": "Google Play 開発者サービス（AR）は ARCore 提供のためにデータを収集、処理します。詳細",
+  "Enciende más luces.": "部屋を明るくしてください。",
+  "Apunta a una zona con más detalles.": "細かい模様のある場所にカメラを向けてください。"
 }

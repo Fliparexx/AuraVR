@@ -611,5 +611,16 @@
   "regreso": "Rückkehr",
   "profundidad": "Tiefe",
   "muestras)": "Messwerte)",
-  "No se pudo inicializar DirectX 11 / Media Foundation.": "DirectX 11 / Media Foundation konnte nicht initialisiert werden."
+  "No se pudo inicializar DirectX 11 / Media Foundation.": "DirectX 11 / Media Foundation konnte nicht initialisiert werden.",
+  "Comprobando ARCore…": "ARCore wird geprüft…",
+  "Este teléfono no admite ARCore. Puedes usar OpenVINS.": "Dieses Smartphone unterstützt ARCore nicht. Du kannst OpenVINS verwenden.",
+  "No se pudo verificar la compatibilidad. Toca ARCore para reintentar.": "Kompatibilität unbekannt. Tippe zum erneuten Prüfen auf ARCore.",
+  "Usa la cámara del teléfono sin webcam ni archivos de calibración.": "Nutze die Smartphone-Kamera ohne Webcam oder Kalibrierungsdateien.",
+  "OpenVINS necesita los dos archivos de calibración.": "OpenVINS benötigt beide Kalibrierungsdateien.",
+  "Instala o actualiza Google Play Services para RA.": "Installiere oder aktualisiere Google Play-Dienste für AR.",
+  "ARCore no pudo iniciar la cámara.": "ARCore konnte die Kamera nicht starten.",
+  "Mueve el teléfono lentamente para reconocer la habitación.": "Bewege das Smartphone langsam, um den Raum zu erfassen.",
+  "Google Play Services para RA recopila y procesa datos para ofrecer ARCore. Más información": "Google Play-Dienste für AR erheben und verarbeiten Daten für ARCore. Mehr erfahren",
+  "Enciende más luces.": "Sorge für mehr Licht.",
+  "Apunta a una zona con más detalles.": "Richte die Kamera auf einen Bereich mit mehr Details."
 }

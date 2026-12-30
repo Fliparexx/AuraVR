@@ -62,6 +62,8 @@ public final class TrackingService extends Service implements SensorEventListene
     static volatile String status = "Seguimiento detenido.";
     static volatile boolean calibrating;
     static volatile boolean trackingActive;
+    static volatile boolean usingArCore;
+    static final String EXTRA_AR = "arcore";
     static volatile boolean diagnosing;
     static volatile LocalTrackingDiagnostic localDiagnostic;
     static volatile Bitmap calibrationPreview;
@@ -103,6 +105,10 @@ public final class TrackingService extends Service implements SensorEventListene
     private CaptureRequest.Builder handRequest;
     private int appliedShareFps;
     private boolean captureStarted;
+    private boolean useAr, arTracked;
+    private ArCamera ar;
+    private long arStatusTime, arPrevious, arLastFrame;
+    private int arState = -1;
     private int networkRetries;
     private boolean calibrationMode;
     private LocalTrackingDiagnostic diagnostic;
@@ -140,6 +146,7 @@ public final class TrackingService extends Service implements SensorEventListene
         }
         if (handler != null) return START_NOT_STICKY;
         calibrationMode = ACTION_CALIBRATE.equals(intent.getAction());
+        useAr = !calibrationMode && intent.getBooleanExtra(EXTRA_AR, false);
         boolean standalone = ACTION_DIAGNOSE.equals(intent.getAction());
         mount = intent.getFloatArrayExtra("mount");
         selectedId = intent.getStringExtra("camera");
@@ -171,20 +178,34 @@ public final class TrackingService extends Service implements SensorEventListene
                     abort(I18n.t("No llegaron fotogramas sincronizados. Cierra la cámara y vuelve a intentarlo."));
             }, 15_000);
         } else {
+            usingArCore = useAr;
             trackingActive = true;
             if (standalone) {
                 diagnostic = new LocalTrackingDiagnostic(SystemClock::elapsedRealtimeNanos);
                 localDiagnostic = diagnostic;
                 diagnosing = true;
                 status = I18n.t("Preparando la prueba local…");
-                new Thread(() -> estimate(null, "Local"), "AuravrOpenVins").start();
+                if (useAr) handler.post(this::startAr);
+                else new Thread(() -> estimate(null, "Local"), "AuravrOpenVins").start();
                 return START_NOT_STICKY;
             }
             String wifi = intent.getStringExtra("wifi");
             VioConnection endpoint = wifi == null ? VioConnection.usb(port) : VioConnection.parse(wifi);
             String transport = endpoint.wireless() ? "Wi-Fi" : "USB";
-            status = I18n.t("Cargando la calibración de OpenVINS…");
-            new Thread(() -> estimate(endpoint, transport), "AuravrOpenVins").start();
+            if (useAr) {
+                handler.post(() -> {
+                    if (stopping) return;
+                    try {
+                        network = endpoint.createClient();
+                        connect(endpoint, transport);
+                    } catch (Exception e) {
+                        abort(I18n.t("Conexión ") + transport + " · " + e.getClass().getSimpleName());
+                    }
+                });
+            } else {
+                status = I18n.t("Cargando la calibración de OpenVINS…");
+                new Thread(() -> estimate(endpoint, transport), "AuravrOpenVins").start();
+            }
         }
         return START_NOT_STICKY;
     }
@@ -342,7 +363,10 @@ public final class TrackingService extends Service implements SensorEventListene
                     // Allow the browser to release any camera before the one native session starts.
                     if (!captureStarted) {
                         captureStarted = true;
-                        handler.postDelayed(TrackingService.this::prepareCapture, 400);
+                        handler.postDelayed(() -> {
+                            if (useAr) startAr();
+                            else prepareCapture();
+                        }, 400);
                     }
                 });
             }
@@ -380,6 +404,79 @@ public final class TrackingService extends Service implements SensorEventListene
             abort(I18n.t("Abre AuraVR en modo SteamVR y verifica que solo un teléfono publique seguimiento."));
         } else {
             abort(I18n.t("Conexión ") + transport + ": " + detail + (endpoint.wireless() && !tlsError ? I18n.t(" Comprueba la red de la PC.") : ""));
+        }
+    }
+
+    private void startAr() {
+        if (stopping) return;
+        try {
+            ar = new ArCamera();
+            ar.open(this);
+            if (diagnostic != null) diagnostic.arMode(ar.width, ar.height);
+            PalmMotion.targetMaxFps = ar.maxRate;
+            arLastFrame = SystemClock.elapsedRealtimeNanos();
+            handler.post(this::updateAr);
+        } catch (Exception | LinkageError e) {
+            abort(I18n.t("ARCore no pudo iniciar la cámara.") + " " + e.getClass().getSimpleName());
+        }
+    }
+
+    private void updateAr() {
+        if (stopping) return;
+        try {
+            var frame = ar.next();
+            long now = SystemClock.elapsedRealtimeNanos();
+            if (stopping) return;
+            WebSocket socket = liveSocket;
+            if (frame == null) {
+                if (now - arLastFrame > MAX_AGE_NS) {
+                    if (diagnostic != null) diagnostic.waiting(now);
+                    if (arState == 1) {
+                        arState = 0;
+                        status = I18n.t("Posición perdida · sigue el giro en el visor.");
+                        VioPackets.pose(socket, 0, now, now, null, mount);
+                    }
+                }
+                if (now - arLastFrame > 10_000_000_000L) {
+                    abort("ARCore · " + I18n.t("Dejaron de llegar imágenes de la cámara"));
+                    return;
+                }
+                handler.postDelayed(this::updateAr, 8);
+                return;
+            }
+            arLastFrame = now;
+            long timestamp = ar.time, age = now - timestamp;
+            int state = ArFrameClock.state(ar.reason.isEmpty(), arTracked, age);
+            if (state == 1) arTracked = true;
+            String reason = age > 250_000_000L ? "TIMEOUT" : ar.reason;
+            if (diagnostic != null) diagnostic.arFrame(timestamp, now, ar.values, state, reason);
+            if (socket != null) {
+                VioPackets.pose(socket, state, timestamp, now, state == 1 ? ar.values : null, mount);
+                if (arState != state || now - arStatusTime > 600_000_000L) {
+                    String phase = state == 1 ? I18n.t("6DoF activo") :
+                        state == 2 ? I18n.t("Mueve el teléfono lentamente para reconocer la habitación.") :
+                        I18n.t("Posición perdida · sigue el giro en el visor");
+                    float rate = arPrevious == 0 ? 0 : 1e9f / (timestamp - arPrevious);
+                    String help = LocalTrackingDiagnostic.arHelp(reason);
+                    status = phase + String.format(Locale.ROOT, "%nARCore · %d×%d · %.0f FPS · %.0f ms",
+                        ar.width, ar.height, rate, age / 1e6) +
+                        (state == 1 || help.isEmpty() || phase.equals(help) ? "" : "\n" + help);
+                    arStatusTime = now;
+                }
+                if (sendHands && socket.queueSize() < 96_000 && age < MAX_AGE_NS) {
+                    PalmMotion.capture(timestamp, 0);
+                    var image = ar.hands(frame);
+                    if (image != null && SystemClock.elapsedRealtimeNanos() - timestamp < MAX_AGE_NS) {
+                        PalmMotion.remember(timestamp, image.jpeg());
+                        VioPackets.frame(socket, timestamp, image.focal(), image.jpeg(), state != 1);
+                    }
+                }
+            }
+            arState = state;
+            arPrevious = timestamp;
+            handler.post(this::updateAr);
+        } catch (Exception | LinkageError e) {
+            if (!stopping) abort("ARCore · " + e.getClass().getSimpleName());
         }
     }
 
@@ -663,7 +760,7 @@ public final class TrackingService extends Service implements SensorEventListene
         }, 200);
     }
 
-    private static void copyPlane(Image.Plane plane, int width, int height, byte[] target, int base, int step) {
+    static void copyPlane(Image.Plane plane, int width, int height, byte[] target, int base, int step) {
         ByteBuffer input = plane.getBuffer();
         int origin = input.position();
         int rowStride = plane.getRowStride();
@@ -742,6 +839,11 @@ public final class TrackingService extends Service implements SensorEventListene
         synchronized (queue) { queue.notifyAll(); }
         if (wake != null && wake.isHeld()) wake.release();
         if (handler != null) handler.post(() -> {
+            if (ar != null) {
+                try { ar.close(); } catch (RuntimeException ignored) { }
+                PalmMotion.clearFrames();
+                PalmMotion.resetCapture();
+            }
             if (calibration != null) calibration.finish(false, ignored -> {});
             if (sensors != null) sensors.unregisterListener(this);
             if (capture != null) capture.close();
@@ -757,7 +859,10 @@ public final class TrackingService extends Service implements SensorEventListene
         if (calibrationMode) {
             calibrating = false;
             calibrationPreview = null;
-        } else trackingActive = false;
+        } else {
+            trackingActive = false;
+            usingArCore = false;
+        }
         if (!preserveStatus) status = "Seguimiento detenido.";
         super.onDestroy();
     }

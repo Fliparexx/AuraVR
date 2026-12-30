@@ -1,13 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.AuraVr" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:colorAccent">#80E7F3</item>
-        <item name="android:colorBackground">#090F1D</item>
-        <item name="android:windowBackground">#090F1D</item>
-        <item name="android:statusBarColor">#090F1D</item>
-        <item name="android:navigationBarColor">#090F1D</item>
+        <item name="android:colorAccent">#60EED6</item>
+        <item name="android:colorBackground">#090E1A</item>
+        <item name="android:windowBackground">#090E1A</item>
+        <item name="android:statusBarColor">#090E1A</item>
+        <item name="android:navigationBarColor">#090E1A</item>
+        <item name="android:alertDialogTheme">@style/AuraDialog</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar">false</item>
+    </style>
+    <style name="AuraDialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#60EED6</item>
+        <item name="android:windowBackground">@drawable/tracking_card</item>
+        <item name="android:textColorPrimary">#EEF4FF</item>
+    </style>
+    <style name="TestButton" parent="android:style/Widget.Material.Button">
+        <item name="android:background">@drawable/tracking_card</item>
+        <item name="android:layout_marginTop">9dp</item>
+        <item name="android:minHeight">50dp</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:stateListAnimator">@null</item>
     </style>
     <item name="auravr_usb_port" type="id" />
     <item name="auravr_share_hands" type="id" />

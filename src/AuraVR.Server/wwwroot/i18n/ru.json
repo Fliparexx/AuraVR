@@ -611,5 +611,16 @@
   "regreso": "Возврат",
   "profundidad": "Глубина",
   "muestras)": "образцов)",
-  "No se pudo inicializar DirectX 11 / Media Foundation.": "Не удалось запустить DirectX 11 / Media Foundation."
+  "No se pudo inicializar DirectX 11 / Media Foundation.": "Не удалось запустить DirectX 11 / Media Foundation.",
+  "Comprobando ARCore…": "Проверка ARCore…",
+  "Este teléfono no admite ARCore. Puedes usar OpenVINS.": "Этот телефон не поддерживает ARCore. Можно использовать OpenVINS.",
+  "No se pudo verificar la compatibilidad. Toca ARCore para reintentar.": "Не удалось проверить совместимость. Нажмите ARCore, чтобы повторить.",
+  "Usa la cámara del teléfono sin webcam ni archivos de calibración.": "Используйте камеру телефона без веб-камеры и файлов калибровки.",
+  "OpenVINS necesita los dos archivos de calibración.": "Для OpenVINS нужны оба файла калибровки.",
+  "Instala o actualiza Google Play Services para RA.": "Установите или обновите Сервисы Google Play для AR.",
+  "ARCore no pudo iniciar la cámara.": "ARCore не удалось запустить камеру.",
+  "Mueve el teléfono lentamente para reconocer la habitación.": "Медленно перемещайте телефон для сканирования комнаты.",
+  "Google Play Services para RA recopila y procesa datos para ofrecer ARCore. Más información": "Сервисы Google Play для AR собирают и обрабатывают данные для работы ARCore. Подробнее",
+  "Enciende más luces.": "Добавьте освещения.",
+  "Apunta a una zona con más detalles.": "Наведите камеру на участок с большим количеством деталей."
 }

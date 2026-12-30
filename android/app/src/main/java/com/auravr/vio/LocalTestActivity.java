@@ -64,6 +64,7 @@ public final class LocalTestActivity extends Activity {
         }
         try {
             startForegroundService(new Intent(this, TrackingService.class).setAction(TrackingService.ACTION_DIAGNOSE)
+                .putExtra(TrackingService.EXTRA_AR, getIntent().getBooleanExtra(TrackingService.EXTRA_AR, false))
                 .putExtra("camera", getIntent().getStringExtra("camera")).putExtra("fps", getIntent().getIntExtra("fps", 30)));
             requestedAt = SystemClock.uptimeMillis();
             feedback.setText("");

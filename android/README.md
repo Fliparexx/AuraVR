@@ -1,4 +1,4 @@
-# AuraVR VIO para Android
+# AuraVR 2K para Android
 
 [← Portada de AuraVR](../README.md) · [Configurar el teléfono](#preparar-el-teléfono) · [Probar las manos](#probar-movimientos-rápidos-con-la-cámara-compartida)
 
@@ -8,9 +8,21 @@
 
 Si es tu primera instalación, descarga el **APK ARM64** y el **ZIP para Windows x64**. [Descargas oficiales](https://github.com/Fliparexx/AuraVR/releases/latest)
 
-El botón **Abrir visor** muestra el juego de AuraVR dentro de la app, en horizontal. También puedes abrirlo en Chrome. El seguimiento 6DoF es opcional y se puede activar desde Windows. Cuando lo inicias en Android, Camera2 alimenta OpenVINS con imágenes de la cámara trasera y muestras de la IMU. Un servicio en primer plano mantiene el seguimiento al pasar al visor y puede compartir imágenes con los mandos.
+**Visor** reúne la conexión por Wi-Fi o USB y el visor integrado. **Seguimiento 6DoF** permite elegir entre dos motores que aprovechan la cámara trasera y los sensores del teléfono. El juego y SteamVR siguen ejecutándose en la PC. Deja apagado el seguimiento corporal por webcam para usar el seguimiento del teléfono.
+
+### Usar ARCore en un teléfono compatible
+
+1. Abre **Seguimiento 6DoF** y espera la comprobación. Si aparece disponible, elige **ARCore**. Si Google lo solicita, instala o actualiza **Google Play Services para RA**. No necesitas imprimir un patrón ni importar archivos IMU. [Lista de dispositivos de Google](https://developers.google.com/ar/devices)
+2. Para probar sin PC, pulsa **Probar seguimiento en este teléfono** e inicia la prueba. Apunta la cámara a una habitación iluminada con detalles y mueve el teléfono lentamente. Pulsa **Poner a cero**, desplázalo 30 cm y vuelve al inicio. Si tapas la cámara, la posición debe dejar de estar disponible hasta recuperar el seguimiento. Termina la prueba.
+3. Para jugar, activa **SteamVR** y **Seguimiento posicional (6DoF)** en Windows. Escanea el QR de Android en **Visor**. Si se abre el juego, vuelve a **Seguimiento 6DoF** sin cerrar el servidor.
+4. Si conoces el desplazamiento entre la cámara y los ojos, introdúcelo en **Montaje del teléfono en el visor**. Los campos vacíos se interpretan como cero en ARCore. Esto mide el desplazamiento de la cámara, con posible error al girar si está lejos del centro de los ojos.
+5. Si quieres usar las manos, activa **Compartir cámara con los mandos** antes de iniciar y permite los mandos por cámara en Windows. Pulsa **Iniciar seguimiento**, espera **6DoF activo**, abre el visor y recentra. Activa los mandos en el visor. La misma sesión alimenta ambas funciones. Solo se envían imágenes de la cámara a la PC al compartirla. ARCore no mide la profundidad de los dedos.
+
+Si el dispositivo es incompatible o no se puede comprobar, el visor sigue disponible. Puedes volver a comprobar ARCore o elegir OpenVINS si tienes un perfil. Los perfiles importados se conservan.
 
 ## Preparar el teléfono
+
+Los siguientes pasos de calibración son exclusivos de **OpenVINS**.
 
 1. Instala el APK y conecta la PC y el teléfono a la misma red. Inicia el servidor de Windows y elige **QR para Android**. En AuraVR Android pulsa **Escanear QR de la PC**, permite la cámara y apunta al código. Se abre el visor integrado. Pulsa **Entrar en VR**. El escáner también reconoce el QR HTTPS de Windows v0.4.0. Si recibiste el enlace de **Copiar URL**, puedes pegarlo en la app. El visor funciona también con el seguimiento posicional desactivado.
 2. Abre AuraVR VIO. Consulta **Diagnóstico de cámaras** y elige el ID de la lente que usaste para la calibración. La lente debe ofrecer la resolución YUV del perfil y reloj `REALTIME` para compartir la base de tiempo con la IMU. Un primer ensayo razonable es **640 × 480 a 30 FPS** si el perfil medido y Camera2 admiten ese modo.

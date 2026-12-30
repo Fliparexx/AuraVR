@@ -8,6 +8,8 @@ Conforme a la sección 7 de la GPLv3, los titulares del código propio del servi
 
 ## Componentes
 
+- El APK incorpora el SDK de ARCore de Google 1.48.0 como opción de seguimiento. Google Play Services para RA se instala por separado en dispositivos compatibles. [Condiciones de ARCore](https://developers.google.com/ar/develop/terms) · [Tratamiento de datos](https://support.google.com/ar?p=how-google-play-services-for-ar-handles-your-data)
+
 - El panel de seguimiento corporal de Windows utiliza Microsoft Edge WebView2 SDK 1.0.3537.50 y el modelo MediaPipe Pose Landmarker Lite. [Licencia de WebView2](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3537.50/License)
 
 - AuraVR incluye la cabecera del SDK OpenVR de Valve Corporation, distribuida bajo la licencia BSD de tres cláusulas. [Licencia de OpenVR](third_party/OpenVR-LICENSE.txt)

@@ -65,14 +65,19 @@ final class PalmMotion {
                     if (values.length == 10) {
                         float[] anchors = new float[10];
                         for (int i=0; i<10; i++) anchors[i] = Float.parseFloat(values[i]);
+                        NativeMotion.load();
                         float[] shift = estimate(previous, current, anchors);
                         if (shift != null) result = "[" + shift[0] + "," + shift[1] + "]";
                     }
                 }
             }
-        } catch (IllegalArgumentException | NullPointerException ignored) { }
+        } catch (IllegalArgumentException | NullPointerException | LinkageError ignored) { }
         return new WebResourceResponse("application/json", "utf-8", 200, "OK",
             java.util.Collections.singletonMap("Cache-Control","no-store"),
             new ByteArrayInputStream(result.getBytes(StandardCharsets.UTF_8)));
+    }
+    private static final class NativeMotion {
+        static { System.loadLibrary("auravr_vio"); }
+        static void load() { }
     }
 }
